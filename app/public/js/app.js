@@ -22,6 +22,7 @@ let autoSaveTimeout = null;
 let isAutoSaving = false;
 let pendingAutoSave = false;
 
+const PROJECT_LOGO_PATH_PREFIX = '/uploads/logos/';
 const LOCKED_MESSAGE = 'Cette soumission a été validée par Studio Kiss et ne peut plus être modifiée. Contactez-nous pour la rouvrir.';
 
 // Get slug and prefill from URL: /f/slug or /f/slug/prefillData
@@ -56,6 +57,7 @@ async function loadForm() {
     try {
         const data = await api(`/form/${slug}`);
         formStructure = data.structure;
+        if (data.project) showProjectLogo(data.project);
 
         document.getElementById('form-title').textContent = formStructure.title;
         document.getElementById('form-description').textContent = formStructure.description || '';
@@ -77,6 +79,19 @@ async function loadForm() {
         // Rediriger vers une 404 générique (ne révèle rien sur l'application)
         window.location.href = '/404';
     }
+}
+
+// Remplace le logo Studio Kiss de l'en-tête par celui du projet. Le chemin
+// passe par la propriété src du DOM, jamais par du HTML concaténé.
+function showProjectLogo(project) {
+    if (typeof project.logo !== 'string' || !project.logo.startsWith(PROJECT_LOGO_PATH_PREFIX)) return;
+    const logo = document.createElement('img');
+    logo.src = project.logo;
+    logo.alt = project.name;
+    logo.className = 'client-logo-img';
+    const container = document.getElementById('form-logo');
+    container.className = 'client-logo';
+    container.replaceChildren(logo);
 }
 
 // Load existing data

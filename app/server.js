@@ -7,6 +7,8 @@ const morgan = require('morgan');
 const path = require('path');
 const rateLimit = require('express-rate-limit');
 
+const { createSubmitRateLimiter } = require('./utils/submit-rate-limit');
+
 // Vérification des variables d'environnement requises
 if (!process.env.ADMIN_PASSWORD) {
   console.error('ERREUR: ADMIN_PASSWORD est requis dans le fichier .env');
@@ -62,15 +64,8 @@ const loginLimiter = rateLimit({
   legacyHeaders: false,
 });
 
-// Rate limiting pour les soumissions
-const submitLimiter = rateLimit({
-  windowMs: 60 * 60 * 1000, // 1 heure
-  max: 30,
-  message: { error: 'Trop de soumissions, réessayez plus tard' },
-  skip: () => isDev,
-  standardHeaders: true,
-  legacyHeaders: false,
-});
+// Rate limiting pour les soumissions (brouillons et envois finaux comptés à part)
+const submitLimiter = createSubmitRateLimiter({ skip: () => isDev });
 
 // Import des routes
 const adminRoutes = require('./routes/admin/index');

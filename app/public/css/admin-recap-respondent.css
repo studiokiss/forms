@@ -1,0 +1,91 @@
+/* Récap des réponses (admin) : vue par répondant. */
+
+/* Vue par répondant : la liste des pseudos reste sous la main */
+.recap-by-respondent {
+    display: grid;
+    grid-template-columns: 11em minmax(0, 1fr);
+    gap: 3em;
+    margin-top: 2em;
+}
+
+.recap-by-respondent .recap-roster {
+    position: sticky;
+    top: 1.5em;
+    align-self: start;
+}
+
+.recap-by-respondent .recap-roster-list {
+    flex-direction: column;
+    gap: 0;
+}
+
+.recap-by-respondent .recap-roster-link {
+    display: block;
+    padding: 0.35em 0.8em;
+    border-left: 3px solid var(--gray-200);
+    font-weight: 500;
+    text-decoration: none;
+}
+
+.recap-by-respondent .recap-roster-link:hover {
+    border-left-color: var(--gray-500);
+}
+
+.recap-by-respondent .recap-roster-link[aria-current] {
+    border-left-color: var(--recap-ink);
+    font-weight: 700;
+}
+
+.recap-by-respondent .recap-roster-out {
+    display: block;
+    padding: 0.35em 0.8em;
+    border-left: 3px solid transparent;
+}
+
+.recap-by-respondent .recap-roster-note {
+    display: block;
+    padding-left: 1em;
+}
+
+.recap-person-name {
+    font-size: 1.9em;
+    font-weight: 700;
+    line-height: 1.2;
+}
+
+.recap-person .recap-prompt {
+    margin-top: 0;
+}
+
+.recap-person .recap-part {
+    margin-top: 1.8em;
+}
+
+.recap-answers {
+    margin-top: 0.6em;
+}
+
+.recap-answer {
+    display: grid;
+    grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+    gap: 0.2em 2em;
+    padding: 0.55em 0;
+    border-top: 1px solid var(--recap-line);
+}
+
+.recap-answer-label {
+    font-size: 0.93em;
+    color: var(--recap-soft);
+}
+
+.recap-answer-value {
+    font-weight: 500;
+}
+
+.recap-answer-value.recap-muted {
+    font-weight: 400;
+}
+
+.recap-answer-line {
+    display: block;
+}

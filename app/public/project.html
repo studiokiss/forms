@@ -152,6 +152,8 @@
         </div>
     </footer>
 
+    <script src="/js/form-conditions.js"></script>
+    <script src="/js/pseudo-generator.js"></script>
     <script>
         // Security: HTML escape function to prevent XSS
         function escapeHtml(text) {
@@ -173,7 +175,7 @@
         let formsData = {};
         let currentPanelIndex = 0;
         let panels = []; // { type: 'shared' | 'form', id, title, structure }
-        let submissionIds = {}; // { [formId]: submissionId } — réutilisé pour ne pas dupliquer les soumissions
+        let submissionTokens = {}; // { [formId]: jeton } — réutilisé pour ne pas dupliquer les soumissions
         let autoSaveTimeout = null;
         const slug = window.location.pathname.split('/p/')[1];
         const STORAGE_KEY = `kiss_project_${slug}`;
@@ -235,7 +237,10 @@
                     const parsed = JSON.parse(stored);
                     sharedData = parsed.sharedData || {};
                     formsData = parsed.formsData || {};
-                    submissionIds = parsed.submissionIds || {};
+                    // Les anciens brouillons portent `submissionIds` (identifiants numériques,
+                    // refusés par le serveur) : ils sont ignorés, les réponses locales
+                    // repartent d'une soumission neuve.
+                    submissionTokens = parsed.submissionTokens || {};
                 } catch (e) {}
             }
 
@@ -250,14 +255,17 @@
         async function reloadDraftsFromServer() {
             for (const panel of panels) {
                 if (panel.type !== 'form') continue;
-                if (formsData[panel.id] && Object.keys(formsData[panel.id]).length > 0) continue;
+                const hasLocalAnswers = formsData[panel.id] && Object.keys(formsData[panel.id]).length > 0;
+                if (hasLocalAnswers && submissionTokens[panel.id]) continue;
                 try {
-                    const res = await fetch(`/api/form/${panel.slug}/submission`);
+                    const res = await fetch(`/api/form/${panel.slug}/submission?project_slug=${encodeURIComponent(slug)}`);
                     if (!res.ok) continue;
                     const sub = await res.json();
-                    if (sub && sub.data) {
-                        formsData[panel.id] = sub.data;
-                        submissionIds[panel.id] = sub.id;
+                    if (sub && sub.token) {
+                        // Un brouillon local sans jeton (antérieur aux jetons) rejoint
+                        // la soumission du serveur au lieu d'en créer une seconde.
+                        submissionTokens[panel.id] = sub.token;
+                        if (!hasLocalAnswers) formsData[panel.id] = sub.data;
                     }
                 } catch (e) {}
             }
@@ -269,13 +277,13 @@
             localStorage.setItem(STORAGE_KEY, JSON.stringify({
                 sharedData,
                 formsData,
-                submissionIds,
+                submissionTokens,
                 savedAt: new Date().toISOString()
             }));
         }
 
         // --- Sauvegarde serveur, sérialisée par cible ('shared' ou formId) pour
-        //     réutiliser le submissionId et ne jamais créer de soumission en double ---
+        //     réutiliser le jeton et ne jamais créer de soumission en double ---
         const saveChains = {};
 
         function enqueueSave(key, task) {
@@ -285,33 +293,53 @@
             return next;
         }
 
+        // Un refus du serveur (réponse invalide, soumission verrouillée, plafond
+        // atteint) porte `status` ; une panne de réseau n'en porte pas.
+        async function failUnlessOk(res) {
+            if (res.ok) return;
+            const body = await res.json().catch(() => ({}));
+            const error = new Error(body.error || 'Erreur serveur');
+            error.status = res.status;
+            throw error;
+        }
+
         function pushSharedData() {
             return enqueueSave('shared', async () => {
-                await fetch(`/api/project/${slug}/shared-data`, {
+                const res = await fetch(`/api/project/${slug}/shared-data`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ data: sharedData })
                 });
+                await failUnlessOk(res);
                 saveToStorage();
+            });
+        }
+
+        function postFormData(panel, action) {
+            return fetch(`/api/form/${panel.slug}/submit`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    data: keepShownAnswers(panel.structure.sections, formsData[panel.id] || {}),
+                    submission_token: submissionTokens[panel.id] || null,
+                    action
+                })
             });
         }
 
         function pushFormData(panel, action = 'save') {
             return enqueueSave(panel.id, async () => {
-                const res = await fetch(`/api/form/${panel.slug}/submit`, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        data: formsData[panel.id] || {},
-                        submission_id: submissionIds[panel.id] || null,
-                        action
-                    })
-                });
-                const result = await res.json();
-                if (result && result.id) {
-                    submissionIds[panel.id] = result.id;
-                    saveToStorage();
+                let res = await postFormData(panel, action);
+                // Un jeton que le serveur ne connaît plus (soumission supprimée côté
+                // admin) est abandonné : l'envoi repart d'une soumission neuve.
+                if (res.status === 404 && submissionTokens[panel.id]) {
+                    delete submissionTokens[panel.id];
+                    res = await postFormData(panel, action);
                 }
+                await failUnlessOk(res);
+                const result = await res.json();
+                submissionTokens[panel.id] = result.token;
+                saveToStorage();
             });
         }
 
@@ -329,7 +357,7 @@
                 else await pushFormData(panel, 'save');
                 showAutoSaveMessage('Enregistré');
             } catch (e) {
-                showAutoSaveMessage('Hors ligne — sauvegardé sur cet appareil');
+                showAutoSaveMessage(e.status ? `Non enregistré : ${e.message}` : 'Hors ligne — sauvegardé sur cet appareil');
             }
         }
 
@@ -501,11 +529,30 @@
                 container.appendChild(div);
             }
 
+            panels.forEach((panel, panelIndex) => applyPanelVisibility(panelIndex));
+            panels.forEach((panel, panelIndex) => addPanelPseudoGenerators(panelIndex));
+
             // Add event listeners
             container.querySelectorAll('input, textarea, select').forEach(input => {
                 input.addEventListener('change', (e) => { handleInputChange(e); scheduleAutoSave(); });
                 input.addEventListener('input', (e) => { handleInputChange(e); scheduleAutoSave(); });
             });
+        }
+
+        // show_if ne concerne que les formulaires, pas les informations partagées du projet.
+        function applyPanelVisibility(panelIndex) {
+            const panel = panels[panelIndex];
+            if (panel.type !== 'form') return;
+            applyFieldVisibility(document.getElementById(`panel-${panelIndex}`), panel.structure.sections, formsData[panel.id] || {});
+        }
+
+        function addPanelPseudoGenerators(panelIndex) {
+            const panel = panels[panelIndex];
+            if (panel.type !== 'form') return;
+            const panelElement = document.getElementById(`panel-${panelIndex}`);
+            panel.structure.sections.flatMap(section => section.fields)
+                .filter(field => field.generator === 'pseudo')
+                .forEach(field => addPseudoGenerator(findFieldElement(panelElement, field.id)));
         }
 
         function renderSharedPanel(panel) {
@@ -625,6 +672,7 @@
                 const formId = prefix.replace('form-', '');
                 if (!formsData[formId]) formsData[formId] = {};
                 formsData[formId][fieldId] = value;
+                applyPanelVisibility(currentPanelIndex);
             }
         }
 
@@ -657,10 +705,17 @@
 
             // Sauvegarde serveur du panel courant (brouillon)
             const current = panels[currentPanelIndex];
-            if (current.type === 'shared') {
-                await pushSharedData();
-            } else {
-                await pushFormData(current, 'save');
+            try {
+                if (current.type === 'shared') await pushSharedData();
+                else await pushFormData(current, 'save');
+            } catch (e) {
+                // Hors ligne : les réponses restent sur l'appareil, on avance.
+                // Refus du serveur : on le dit et on reste sur l'étape.
+                if (e.status) {
+                    alert(`Vos réponses n'ont pas été enregistrées : ${e.message}`);
+                    return;
+                }
+                showAutoSaveMessage('Hors ligne — sauvegardé sur cet appareil');
             }
 
             if (currentPanelIndex < panels.length - 1) {
@@ -678,6 +733,7 @@
             const required = panel.querySelectorAll('input[required], textarea[required], select[required]');
             let firstInvalid = null;
             required.forEach(input => {
+                if (input.closest('.field.hidden')) return;
                 const empty = (input.type === 'radio' || input.type === 'checkbox')
                     ? !panel.querySelector(`input[name="${input.name}"]:checked`)
                     : !input.value.trim();
@@ -714,7 +770,9 @@
                 const sections = panel.type === 'shared' ? panel.sections : (panel.structure ? panel.structure.sections : []);
                 const dataObj = panel.type === 'shared' ? sharedData : (formsData[panel.id] || {});
                 const rows = [];
+                const { hiddenFieldIds } = evaluateFieldVisibility(sections, dataObj);
                 sections.forEach(section => section.fields.forEach(f => {
+                    if (hiddenFieldIds.has(f.id)) return;
                     rows.push(`<div class="recap-row"><span class="recap-label">${escapeHtml(f.label)}</span><span class="recap-value">${escapeHtml(fmt(dataObj[f.id]))}</span></div>`);
                 }));
                 return `<div class="recap-block"><h3>${escapeHtml(panel.title)}</h3>${rows.join('')}</div>`;
@@ -744,7 +802,7 @@
             } catch (e) {
                 btn.disabled = false;
                 btn.textContent = 'Confirmer et envoyer';
-                alert('Erreur lors de l\'envoi, réessayez.');
+                alert(e.status ? `Envoi refusé : ${e.message}` : 'Erreur lors de l\'envoi, réessayez.');
             }
         }
 

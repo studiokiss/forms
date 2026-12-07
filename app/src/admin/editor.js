@@ -1,3 +1,4 @@
+import { showShowIfNotice } from './editor-show-if.js';
 import { state } from './state.js';
 import { escapeHtml, getFieldTypeLabel, generateId, openModal, closeModal, customConfirm } from './utils.js';
 
@@ -35,7 +36,7 @@ function renderEditor() {
             <div class="editor-section-body editor-fields-container" data-section="${sIdx}">
                 ${section.fields.length === 0 ? '<p class="empty-fields-msg" style="color: var(--gray-500);">Aucun champ. Cliquez sur "+ Champ" pour en ajouter.</p>' : ''}
                 ${section.fields.map((field, fIdx) => `
-                    <div class="editor-field ${field.condition ? 'conditional' : ''}" data-field="${fIdx}" data-section="${sIdx}" draggable="true">
+                    <div class="editor-field ${field.condition || field.show_if ? 'conditional' : ''}" data-field="${fIdx}" data-section="${sIdx}" draggable="true">
                         <span class="drag-handle field-handle" title="Glisser pour réordonner">
                             <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 8h16M4 16h16" />
@@ -43,7 +44,7 @@ function renderEditor() {
                         </span>
                         <div class="editor-field-info">
                             <div class="editor-field-label">${escapeHtml(field.label)}</div>
-                            <div class="editor-field-type">${escapeHtml(getFieldTypeLabel(field.type))}${field.required ? ' • Obligatoire' : ''}${field.condition ? ' • Conditionnel' : ''}</div>
+                            <div class="editor-field-type">${escapeHtml(getFieldTypeLabel(field.type))}${field.required ? ' • Obligatoire' : ''}${field.condition || field.show_if ? ' • Conditionnel' : ''}</div>
                         </div>
                         <div class="editor-field-actions">
                             <button class="btn btn-sm btn-secondary" onclick="editField(${sIdx}, ${fIdx})">Modifier</button>
@@ -317,6 +318,7 @@ function addField(sectionIdx) {
     document.getElementById('field-condition-value').value = '';
 
     updateConditionFieldSelect(sectionIdx);
+    showShowIfNotice(null);
     toggleFieldOptions();
     openModal('modal-field');
 }
@@ -334,6 +336,7 @@ function editField(sectionIdx, fieldIdx) {
     document.getElementById('field-required-input').checked = field.required || false;
 
     updateConditionFieldSelect(sectionIdx, fieldIdx);
+    showShowIfNotice(field, renderEditor);
 
     if (field.condition) {
         document.getElementById('field-condition-field').value = field.condition.field;
@@ -415,6 +418,10 @@ function saveField() {
     }
 
     if (state.editingFieldIndex !== null) {
+        // show_if et generator se saisissent par l'API : reconstruire le champ sans eux les effacerait.
+        const { show_if: showIf, generator } = state.currentFormStructure.sections[state.editingSectionIndex].fields[state.editingFieldIndex];
+        if (showIf) field.show_if = showIf;
+        if (generator && type === 'text') field.generator = generator;
         state.currentFormStructure.sections[state.editingSectionIndex].fields[state.editingFieldIndex] = field;
     } else {
         state.currentFormStructure.sections[state.editingSectionIndex].fields.push(field);

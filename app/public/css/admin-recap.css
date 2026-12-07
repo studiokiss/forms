@@ -1,0 +1,294 @@
+/* Récap des réponses (admin) : la feuille, son en-tête, les onglets, la
+   synthèse et la vue par répondant. Graphiques et impression :
+   admin-recap-charts.css. Les tailles sont en em pour que l'impression
+   réduise tout d'un seul réglage. */
+
+.recap-sheet {
+    --recap-ink: var(--gray-900);
+    --recap-soft: var(--gray-700);
+    --recap-line: var(--gray-300);
+    --recap-link: #1558b0;
+    --recap-mark: var(--warning-border);
+    max-width: 1040px;
+    padding: 2.6em 3em 3em;
+    background: white;
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-sm);
+    font-size: 15px;
+    line-height: 1.55;
+    color: var(--recap-ink);
+}
+
+.recap-sheet :focus-visible,
+.recap-form-picker :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+}
+
+/* Choix du formulaire */
+.recap-form-picker {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    max-width: 1040px;
+    margin-bottom: 16px;
+}
+
+.recap-form-label {
+    font-size: 14px;
+    font-weight: 500;
+    color: var(--gray-700);
+}
+
+.recap-form-picker .form-select {
+    flex: 1;
+    min-width: 0;
+    padding: 8px 12px;
+    background: white;
+}
+
+/* En-tête */
+.recap-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 2em;
+}
+
+.recap-title {
+    font-size: 1.9em;
+    font-weight: 700;
+    line-height: 1.2;
+    letter-spacing: -0.01em;
+}
+
+.recap-lead {
+    max-width: 60ch;
+    margin-top: 0.5em;
+    font-size: 1.12em;
+    color: var(--gray-800);
+}
+
+.recap-actions {
+    display: flex;
+    align-items: center;
+    gap: 1em;
+    flex-shrink: 0;
+}
+
+.recap-toggle {
+    display: flex;
+    align-items: center;
+    gap: 0.5em;
+    font-size: 0.93em;
+    white-space: nowrap;
+    cursor: pointer;
+}
+
+.recap-toggle input {
+    width: 16px;
+    height: 16px;
+    accent-color: var(--gray-900);
+}
+
+/* Onglets */
+.recap-tabs {
+    display: flex;
+    gap: 1.8em;
+    margin-top: 1.8em;
+    border-bottom: 1px solid var(--recap-line);
+}
+
+.recap-tab {
+    padding: 0.5em 0;
+    margin-bottom: -1px;
+    border-bottom: 2px solid transparent;
+    font-weight: 500;
+    color: var(--recap-soft);
+    text-decoration: none;
+}
+
+.recap-tab:hover {
+    color: var(--recap-ink);
+}
+
+.recap-tab[aria-current] {
+    color: var(--recap-ink);
+    font-weight: 600;
+    border-bottom-color: var(--recap-ink);
+}
+
+/* Textes communs */
+.recap-muted {
+    font-size: 0.9em;
+    color: var(--recap-soft);
+}
+
+.recap-prompt {
+    max-width: 60ch;
+    margin-top: 2em;
+    font-size: 1.07em;
+}
+
+.recap-name {
+    font-weight: 600;
+}
+
+.recap-link {
+    color: var(--recap-link);
+    text-underline-offset: 2px;
+}
+
+/* Une partie du questionnaire : filet fort au-dessus, filets fins entre questions */
+.recap-part,
+.recap-attention {
+    margin-top: 2.6em;
+    padding-top: 0.9em;
+    border-top: 2px solid var(--recap-ink);
+}
+
+.recap-part-title {
+    font-size: 1.3em;
+    font-weight: 600;
+    line-height: 1.3;
+}
+
+.recap-question-label {
+    font-size: 1em;
+    font-weight: 600;
+    line-height: 1.4;
+}
+
+/* Répondants */
+.recap-who {
+    display: flex;
+    align-items: baseline;
+    gap: 1em;
+    margin-top: 1.6em;
+}
+
+.recap-who-title {
+    flex-shrink: 0;
+    font-size: 0.9em;
+    font-weight: 400;
+    color: var(--recap-soft);
+}
+
+.recap-roster-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.2em 1.3em;
+    list-style: none;
+}
+
+.recap-roster-link {
+    font-weight: 600;
+    color: var(--recap-ink);
+    text-decoration: underline;
+    text-decoration-color: var(--gray-400);
+    text-underline-offset: 3px;
+}
+
+.recap-roster-link:hover {
+    text-decoration-color: var(--recap-ink);
+}
+
+.recap-roster-out,
+.recap-roster-note {
+    font-size: 0.9em;
+    color: var(--recap-soft);
+}
+
+/* Copie du compte rendu */
+.recap-copy {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.6em 1em;
+    margin-top: 1.4em;
+}
+
+.recap-copy-status {
+    font-size: 0.9em;
+    color: var(--recap-soft);
+}
+
+.recap-copy-fallback {
+    flex-basis: 100%;
+}
+
+.recap-copy-text {
+    width: 100%;
+    height: 12em;
+    padding: 0.8em;
+    border: 1px solid var(--gray-400);
+    border-radius: var(--radius);
+    font: inherit;
+    font-size: 0.9em;
+}
+
+/* Points d'attention : la part d'abord, passée au surligneur */
+.recap-attention-list {
+    margin-top: 0.6em;
+    list-style: none;
+}
+
+.recap-attention-item {
+    display: grid;
+    grid-template-columns: 5.5em minmax(0, 1fr);
+    gap: 1.2em;
+    padding: 0.7em 0;
+    border-top: 1px solid var(--recap-line);
+}
+
+.recap-attention-share {
+    justify-self: start;
+    align-self: start;
+    padding: 0 0.3em;
+    background: var(--recap-mark);
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+.recap-attention-question {
+    font-weight: 600;
+}
+
+/* Synthèse : le texte à gauche, le graphique à l'appui à droite */
+.recap-item {
+    display: grid;
+    grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+    gap: 0.6em 2.6em;
+    padding: 1em 0;
+    border-top: 1px solid var(--recap-line);
+}
+
+.recap-part-title + .recap-item,
+.recap-part-title + .recap-question {
+    margin-top: 0.8em;
+}
+
+.recap-sentences {
+    margin-top: 0.25em;
+}
+
+/* Vue par question */
+.recap-question {
+    padding: 1em 0;
+    border-top: 1px solid var(--recap-line);
+}
+
+.recap-question:focus {
+    outline: none;
+    box-shadow: -0.9em 0 0 -0.7em var(--recap-ink);
+}
+
+.recap-free-answer {
+    max-width: 75ch;
+    margin-top: 0.5em;
+}
+
+.recap-free-answer .recap-name {
+    margin-right: 0.7em;
+}

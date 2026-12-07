@@ -29,7 +29,27 @@ function instantiateTemplate(templateId, projectId, position) {
   return result.lastInsertRowid;
 }
 
-// Lister les projets
+// Formulaires de tous les projets en une requête, regroupés par projet et
+// dans l'ordre de position.
+function listFormsByProject() {
+  const forms = db.prepare(`
+    SELECT f.id, f.project_id, f.title, f.slug, f.status, COUNT(s.id) as submissions_count
+    FROM forms f
+    LEFT JOIN submissions s ON s.form_id = f.id
+    WHERE f.project_id IS NOT NULL
+    GROUP BY f.id
+    ORDER BY f.position ASC, f.id ASC
+  `).all();
+
+  const formsByProject = new Map();
+  for (const form of forms) {
+    if (!formsByProject.has(form.project_id)) formsByProject.set(form.project_id, []);
+    formsByProject.get(form.project_id).push(form);
+  }
+  return formsByProject;
+}
+
+// Lister les projets, chacun avec ses formulaires
 router.get('/', authMiddleware, (req, res) => {
   const projects = db.prepare(`
     SELECT p.*, COUNT(f.id) as forms_count
@@ -38,7 +58,8 @@ router.get('/', authMiddleware, (req, res) => {
     GROUP BY p.id
     ORDER BY p.created_at DESC
   `).all();
-  res.json(projects);
+  const formsByProject = listFormsByProject();
+  res.json(projects.map(project => ({ ...project, forms: formsByProject.get(project.id) || [] })));
 });
 
 // Créer un projet. template_ids = gabarits à instancier (clonés), dans l'ordre.

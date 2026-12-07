@@ -52,6 +52,7 @@ async function loadForms() {
                             <td>${parseInt(fieldsCount)}</td>
                             <td class="table-actions">
                                 <button class="btn btn-sm btn-secondary" onclick="editForm(${parseInt(f.id)})">Modifier</button>
+                                <a href="#recap/${parseInt(f.id)}" class="btn btn-sm btn-secondary">Récap</a>
                                 <button class="btn btn-sm btn-secondary" onclick="duplicateForm(${parseInt(f.id)})">Dupliquer</button>
                                 <button class="btn btn-sm btn-danger" onclick="deleteForm(${parseInt(f.id)})">Supprimer</button>
                             </td>

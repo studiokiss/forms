@@ -16,6 +16,7 @@ process.env.NODE_ENV = 'test';
 // Import des routes
 const adminRoutes = require('../routes/admin');
 const publicRoutes = require('../routes/public');
+const db = require('../database');
 
 // Création de l'app de test
 function createTestApp() {
@@ -24,6 +25,12 @@ function createTestApp() {
   app.use('/api/admin', adminRoutes);
   app.use('/api', publicRoutes);
   return app;
+}
+
+// Les routes publiques ne renvoient que le jeton : l'identifiant numérique
+// attendu par les routes admin se lit en base.
+function adminIdOf(submissionToken) {
+  return db.prepare('SELECT id FROM submissions WHERE token = ?').get(submissionToken).id;
 }
 
 // Helper pour obtenir un token
@@ -511,7 +518,7 @@ describe('API Admin - Soumissions', () => {
       .send({ data: { field1: 'Test Value' }, action: 'save' });
 
     expect(res.status).toBe(200);
-    testSubmissionId = res.body.id;
+    testSubmissionId = adminIdOf(res.body.token);
   });
 
   test('GET /api/admin/submissions/:id - récupère une soumission', async () => {
@@ -562,7 +569,7 @@ describe('API Admin - Soumissions', () => {
       .send({ data: { field1: 'To Delete' }, action: 'save' });
 
     const res = await request(app)
-      .delete(`/api/admin/submissions/${createRes.body.id}`)
+      .delete(`/api/admin/submissions/${adminIdOf(createRes.body.token)}`)
       .set('Authorization', `Bearer ${token}`);
 
     expect(res.status).toBe(200);
@@ -797,7 +804,7 @@ describe('API Publique - Formulaires', () => {
       });
 
     expect(res.status).toBe(200);
-    expect(res.body.id).toBeDefined();
+    expect(res.body.token).toBeDefined();
     expect(res.body.status).toBe('draft');
   });
 
@@ -842,7 +849,7 @@ describe('API Publique - Formulaires', () => {
         action: 'save'
       });
 
-    const submissionId = createRes.body.id;
+    const submissionToken = createRes.body.token;
 
     // Mettre à jour
     const updateRes = await request(app)
@@ -850,11 +857,11 @@ describe('API Publique - Formulaires', () => {
       .send({
         data: { field1: 'Updated' },
         action: 'save',
-        submission_id: submissionId
+        submission_token: submissionToken
       });
 
     expect(updateRes.status).toBe(200);
-    expect(updateRes.body.id).toBe(submissionId);
+    expect(updateRes.body.token).toBe(submissionToken);
   });
 
   test('GET /api/form/:slug/submission - récupère une soumission', async () => {
@@ -867,13 +874,13 @@ describe('API Publique - Formulaires', () => {
       });
 
     const res = await request(app)
-      .get(`/api/form/${testForm.slug}/submission?submission_id=${createRes.body.id}`);
+      .get(`/api/form/${testForm.slug}/submission`).set('X-Submission-Token', createRes.body.token);
 
     expect(res.status).toBe(200);
-    expect(res.body.id).toBe(createRes.body.id);
+    expect(res.body.token).toBe(createRes.body.token);
   });
 
-  test('GET /api/form/:slug/submission - sans submission_id retourne null ou erreur', async () => {
+  test('GET /api/form/:slug/submission - sans jeton retourne null ou erreur', async () => {
     const res = await request(app)
       .get(`/api/form/${testForm.slug}/submission`);
 
@@ -883,10 +890,9 @@ describe('API Publique - Formulaires', () => {
 
   test('GET /api/form/:slug/submission - soumission inexistante', async () => {
     const res = await request(app)
-      .get(`/api/form/${testForm.slug}/submission?submission_id=99999`);
+      .get(`/api/form/${testForm.slug}/submission`).set('X-Submission-Token', 'x'.repeat(32));
 
-    // L'API peut retourner 200 avec null ou 404
-    expect([200, 404]).toContain(res.status);
+    expect(res.status).toBe(404);
   });
 });
 
@@ -973,7 +979,7 @@ describe('API Admin - Export PDF', () => {
         data: { field1: 'Valeur test', field2: 'test@example.com' },
         status: 'submitted'
       });
-    testSubmission = submitRes.body;
+    testSubmission = { id: adminIdOf(submitRes.body.token) };
   });
 
   describe('GET /api/admin/submissions/:id/pdf', () => {
@@ -1332,7 +1338,7 @@ describe('Modèle gabarit/instance de projet', () => {
     const sub = (await request(app)
       .post(`/api/form/${instance.slug}/submit`)
       .send({ data: { field1: 'x' }, action: 'submit' })).body;
-    expect(sub.id).toBeDefined();
+    const subId = adminIdOf(sub.token);
 
     await request(app)
       .delete(`/api/admin/projects/${project.id}`)
@@ -1344,7 +1350,7 @@ describe('Modèle gabarit/instance de projet', () => {
     expect(instAfter.status).toBe(404);
 
     const subAfter = await request(app)
-      .get(`/api/admin/submissions/${sub.id}`)
+      .get(`/api/admin/submissions/${subId}`)
       .set('Authorization', `Bearer ${token}`);
     expect(subAfter.status).toBe(404);
 
@@ -1355,7 +1361,7 @@ describe('Modèle gabarit/instance de projet', () => {
     expect(gabaritAfter.status).toBe(200);
   });
 
-  test('reprise sans submission_id renvoie la dernière soumission (multi-appareils)', async () => {
+  test('reprise sans jeton, avec le slug du projet, renvoie la dernière soumission (multi-appareils)', async () => {
     const gabarit = await createTestForm(app, token, 'Reprise Form');
     const project = await createTestProject(app, token, 'Reprise Projet');
     const instance = (await request(app)
@@ -1367,8 +1373,8 @@ describe('Modèle gabarit/instance de projet', () => {
       .post(`/api/form/${instance.slug}/submit`)
       .send({ data: { field1: 'valeur reprise' }, action: 'save' });
 
-    // GET public sans submission_id (autre appareil, pas de localStorage)
-    const res = await request(app).get(`/api/form/${instance.slug}/submission`);
+    // GET public sans jeton (autre appareil, pas de localStorage), avec le slug du projet
+    const res = await request(app).get(`/api/form/${instance.slug}/submission?project_slug=${project.slug}`);
     expect(res.status).toBe(200);
     expect(res.body).not.toBeNull();
     expect(res.body.data.field1).toBe('valeur reprise');

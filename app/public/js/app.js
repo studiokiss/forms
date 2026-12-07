@@ -15,13 +15,16 @@ function escapeHtml(text) {
 // State
 let formData = {};
 let formStructure = null;
-let submissionId = null;
+let submissionToken = null;
+// Un double clic sur « Envoyer » ne doit pas créer deux soumissions.
+let isSubmitting = false;
 let wasAlreadySubmitted = false;
 let isLocked = false; // soumission validée/archivée par l'admin : lecture seule
 let autoSaveTimeout = null;
 let isAutoSaving = false;
 let pendingAutoSave = false;
 
+const PROJECT_LOGO_PATH_PREFIX = '/uploads/logos/';
 const LOCKED_MESSAGE = 'Cette soumission a été validée par Studio Kiss et ne peut plus être modifiée. Contactez-nous pour la rouvrir.';
 
 // Get slug and prefill from URL: /f/slug or /f/slug/prefillData
@@ -29,6 +32,7 @@ const pathParts = window.location.pathname.split('/f/')[1]?.split('/') || [];
 const slug = pathParts[0];
 const prefillCode = pathParts[1] || null;
 const STORAGE_KEY = `kiss_form_${slug}`;
+const STEP_STORAGE_KEY = `${STORAGE_KEY}_step`;
 
 // API Helper
 async function api(endpoint, options = {}) {
@@ -56,6 +60,7 @@ async function loadForm() {
     try {
         const data = await api(`/form/${slug}`);
         formStructure = data.structure;
+        if (data.project) showProjectLogo(data.project);
 
         document.getElementById('form-title').textContent = formStructure.title;
         document.getElementById('form-description').textContent = formStructure.description || '';
@@ -73,57 +78,47 @@ async function loadForm() {
         // Setup auto-save
         setupAutoSave();
 
+        if (isLocalCacheRefused()) showLocalCacheNotice();
+
     } catch (error) {
         // Rediriger vers une 404 générique (ne révèle rien sur l'application)
         window.location.href = '/404';
     }
 }
 
+function showLocalCacheNotice() {
+    const notice = document.createElement('div');
+    notice.className = 'message message-warning';
+    notice.textContent = 'Votre navigateur ne garde rien sur cet appareil. Remplissez et envoyez le formulaire sans recharger ni fermer la page.';
+    document.getElementById('sections-container').before(notice);
+}
+
+// Remplace le logo Studio Kiss de l'en-tête par celui du projet. Le chemin
+// passe par la propriété src du DOM, jamais par du HTML concaténé.
+function showProjectLogo(project) {
+    if (typeof project.logo !== 'string' || !project.logo.startsWith(PROJECT_LOGO_PATH_PREFIX)) return;
+    const logo = document.createElement('img');
+    logo.src = project.logo;
+    logo.alt = project.name;
+    logo.className = 'client-logo-img';
+    const container = document.getElementById('form-logo');
+    container.className = 'client-logo';
+    container.replaceChildren(logo);
+}
+
 // Load existing data
 async function loadExistingData() {
-    const urlParams = new URLSearchParams(window.location.search);
-
-    // Check URL for submission_id
-    const urlSubmissionId = urlParams.get('submission_id');
-
-    if (urlSubmissionId) {
-        try {
-            const submission = await api(`/form/${slug}/submission?submission_id=${urlSubmissionId}`);
-            if (submission) {
-                submissionId = submission.id;
-                formData = submission.data;
-                wasAlreadySubmitted = submission.status === 'submitted' || submission.status === 'validated';
-                isLocked = submission.status === 'validated' || submission.status === 'archived';
-                return;
-            }
-        } catch (e) {
-            // No existing submission found
-        }
-    }
-
     // Check localStorage
-    const stored = localStorage.getItem(STORAGE_KEY);
+    const stored = readLocalCache(STORAGE_KEY);
     if (stored) {
         try {
             const parsed = JSON.parse(stored);
             formData = parsed.data || {};
-            submissionId = parsed.submissionId || null;
-            wasAlreadySubmitted = parsed.wasAlreadySubmitted || false;
+            const isLegacyDraft = isDraftFromBeforeTokens(parsed);
+            submissionToken = isLegacyDraft ? null : (parsed.submissionToken || null);
+            wasAlreadySubmitted = isLegacyDraft ? false : (parsed.wasAlreadySubmitted || false);
 
-            // Le statut n'est pas persisté localement : l'admin a pu verrouiller
-            // la soumission entre-temps. En cas de verrou, afficher la version
-            // serveur (validée) plutôt qu'un cache local divergent.
-            if (submissionId) {
-                try {
-                    const submission = await api(`/form/${slug}/submission?submission_id=${submissionId}`);
-                    if (submission) {
-                        isLocked = submission.status === 'validated' || submission.status === 'archived';
-                        if (isLocked) formData = submission.data;
-                    }
-                } catch (e) {
-                    // Hors ligne : le serveur tranchera (409) à la première sauvegarde
-                }
-            }
+            if (submissionToken) await applyServerLock();
             return; // Données existantes, on ne prérempli pas
         } catch (e) {
             // Invalid stored data, ignore
@@ -138,6 +133,26 @@ async function loadExistingData() {
         } catch (e) {
             // Invalid prefill code, ignore
         }
+    }
+}
+
+// Un brouillon enregistré avant les jetons ne porte qu'un identifiant numérique,
+// que le serveur refuse. Ses réponses locales sont gardées mais repartent d'une
+// soumission neuve, jamais envoyée : ni jeton, ni avertissement « déjà soumis ».
+function isDraftFromBeforeTokens(storedDraft) {
+    return storedDraft.submissionId !== undefined;
+}
+
+// Le statut n'est pas persisté localement : l'admin a pu verrouiller
+// la soumission entre-temps. En cas de verrou, afficher la version
+// serveur (validée) plutôt qu'un cache local divergent.
+async function applyServerLock() {
+    try {
+        const submission = await api(`/form/${slug}/submission`, { headers: { 'X-Submission-Token': submissionToken } });
+        isLocked = submission.status === 'validated' || submission.status === 'archived';
+        if (isLocked) formData = submission.data;
+    } catch (e) {
+        // Hors ligne ou jeton inconnu : le serveur tranchera (409, 404) à la première sauvegarde
     }
 }
 
@@ -164,10 +179,47 @@ function renderForm() {
         document.getElementById('submission-warning').classList.remove('hidden');
     }
 
-    // Apply conditional visibility
-    updateConditionalFields();
+    applyFieldVisibility(container, formStructure.sections, formData);
+    setupFormSteps(
+        STEP_STORAGE_KEY,
+        stepIndex => checkRequiredFields([formStructure.sections[stepIndex]], SCOPE_STEP),
+        listOpenSectionIndexes(formStructure.sections, formData)
+    );
 
     if (isLocked) lockForm(LOCKED_MESSAGE);
+}
+
+// Sections dont les problèmes restent affichés depuis le dernier passage
+// bloqué (null : aucun), et la portée dite dans le résumé.
+let reportedSections = null;
+let reportedScope = '';
+
+function goToProblem(problem) {
+    const fieldElement = findFieldElement(document.getElementById('sections-container'), problem.field.id);
+    showStepContaining(fieldElement);
+    focusField(fieldElement);
+}
+
+// Réécrit les messages des sections signalées d'après la saisie du moment.
+function renderReportedProblems(announce) {
+    const container = document.getElementById('sections-container');
+    const { hiddenFieldIds } = evaluateFieldVisibility(formStructure.sections, formData);
+    const problems = reportedSections ? listFieldProblems(container, reportedSections, formData, hiddenFieldIds) : [];
+    if (problems.length === 0) reportedSections = null;
+    renderFieldProblems(container, formStructure.sections.flatMap(section => section.fields), problems);
+    renderProblemSummary(problems, reportedScope, announce, () => goToProblem(problems[0]));
+    return problems;
+}
+
+// Signale les réponses manquantes ou mal formées de `sections` et amène au
+// premier champ concerné, en affichant son étape. Renvoie true s'il n'y en a pas.
+function checkRequiredFields(sections, scope) {
+    reportedSections = sections;
+    reportedScope = scope;
+    const problems = renderReportedProblems(true);
+    if (problems.length === 0) return true;
+    goToProblem(problems[0]);
+    return false;
 }
 
 // Passe le formulaire en lecture seule : soumission verrouillée par l'admin.
@@ -175,7 +227,7 @@ function lockForm(message) {
     isLocked = true;
     clearTimeout(autoSaveTimeout);
     pendingAutoSave = false;
-    document.querySelectorAll('#questionnaire-form input, #questionnaire-form select, #questionnaire-form textarea')
+    document.querySelectorAll('#questionnaire-form input, #questionnaire-form select, #questionnaire-form textarea, #questionnaire-form .pseudo-generator button')
         .forEach(el => { el.disabled = true; });
     document.getElementById('save-draft-btn').classList.add('hidden');
     document.getElementById('submit-btn').classList.add('hidden');
@@ -190,11 +242,7 @@ function createFieldElement(field) {
     div.className = 'field';
     div.dataset.fieldId = field.id;
 
-    if (field.condition) {
-        div.classList.add('conditional');
-        div.dataset.conditionField = field.condition.field;
-        div.dataset.conditionValue = field.condition.value;
-    }
+    if (readShowRule(field)) div.classList.add('conditional');
 
     const labelClass = field.required ? 'field-label required' : 'field-label';
     const value = formData[field.id];
@@ -320,15 +368,14 @@ function createFieldElement(field) {
     // Add change listener
     const inputs = div.querySelectorAll('input, textarea, select');
     inputs.forEach(input => {
-        input.addEventListener('change', () => {
-            updateFormData();
-            updateConditionalFields();
-        });
+        input.addEventListener('change', updateFormData);
         input.addEventListener('input', () => {
             updateFormData();
             scheduleAutoSave();
         });
     });
+
+    if (field.generator === 'pseudo') addPseudoGenerator(div);
 
     return div;
 }
@@ -351,24 +398,10 @@ function updateFormData() {
             }
         });
     });
-}
 
-// Update conditional fields visibility
-function updateConditionalFields() {
-    document.querySelectorAll('.field.conditional').forEach(field => {
-        const conditionField = field.dataset.conditionField;
-        const conditionValue = field.dataset.conditionValue;
-
-        // Find the value of the condition field
-        let currentValue = formData[conditionField];
-
-        // For checkboxes, check if the value is in the array
-        if (Array.isArray(currentValue)) {
-            field.classList.toggle('hidden', !currentValue.includes(conditionValue));
-        } else {
-            field.classList.toggle('hidden', currentValue !== conditionValue);
-        }
-    });
+    applyFieldVisibility(document.getElementById('sections-container'), formStructure.sections, formData);
+    refreshStepControls(listOpenSectionIndexes(formStructure.sections, formData));
+    if (reportedSections) renderReportedProblems(false);
 }
 
 // Auto-save
@@ -385,26 +418,55 @@ function scheduleAutoSave() {
 // Cache local de résilience (hors ligne) — n'affiche aucun message
 function saveToLocalStorage() {
     updateFormData();
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({
+    writeLocalCache(STORAGE_KEY, JSON.stringify({
         data: formData,
-        submissionId,
+        submissionToken,
         wasAlreadySubmitted,
         savedAt: new Date().toISOString()
     }));
 }
 
+function postSubmission(action) {
+    return api(`/form/${slug}/submit`, {
+        method: 'POST',
+        body: JSON.stringify({ data: keepShownAnswers(formStructure.sections, formData), submission_token: submissionToken, action })
+    });
+}
+
+// Un jeton que le serveur ne connaît plus (soumission supprimée côté admin)
+// est abandonné : l'envoi repart d'une soumission neuve au lieu de rester bloqué.
+async function sendSubmission(action) {
+    let result;
+    try {
+        result = await postSubmission(action);
+    } catch (error) {
+        if (error.status !== 404 || !submissionToken) throw error;
+        submissionToken = null;
+        result = await postSubmission(action);
+    }
+    submissionToken = result.token;
+    return result;
+}
+
+// Une réponse déjà envoyée ne repart qu'au clic sur « Envoyer » : l'enregistrer
+// comme brouillon la retirerait des réponses reçues. Renvoie true si la
+// retouche a été gardée sur l'appareil.
+function keepResubmissionLocal() {
+    if (!wasAlreadySubmitted) return false;
+    saveToLocalStorage();
+    showAutoSaveMessage('Modification gardée sur cet appareil. Cliquez sur « Envoyer » pour la transmettre.');
+    return true;
+}
+
 // Sauvegarde serveur automatique. Sérialisée : une requête à la fois, pour
-// réutiliser le submissionId renvoyé et ne jamais créer de soumission en double.
+// réutiliser le jeton renvoyé et ne jamais créer de soumission en double.
 async function autoSaveToServer() {
+    if (keepResubmissionLocal()) return;
     if (isAutoSaving) { pendingAutoSave = true; return; }
     isAutoSaving = true;
     updateFormData();
     try {
-        const result = await api(`/form/${slug}/submit`, {
-            method: 'POST',
-            body: JSON.stringify({ data: formData, submission_id: submissionId, action: 'save' })
-        });
-        submissionId = result.id;
+        await sendSubmission('save');
         saveToLocalStorage();
         showAutoSaveMessage('Brouillon enregistré');
     } catch (error) {
@@ -434,19 +496,11 @@ function showAutoSaveMessage(message) {
 // Save draft to server
 async function saveDraft() {
     if (isLocked) return;
+    if (keepResubmissionLocal()) return;
     updateFormData();
 
     try {
-        const result = await api(`/form/${slug}/submit`, {
-            method: 'POST',
-            body: JSON.stringify({
-                data: formData,
-                submission_id: submissionId,
-                action: 'save'
-            })
-        });
-
-        submissionId = result.id;
+        await sendSubmission('save');
         saveToLocalStorage();
         showAutoSaveMessage('Brouillon sauvegardé sur le serveur');
 
@@ -462,18 +516,19 @@ async function submitForm(e) {
     e.preventDefault();
     if (isLocked) return;
     // Neutraliser un auto-save planifié et attendre celui éventuellement en vol :
-    // garantit qu'on réutilise son submissionId au lieu de créer une 2e soumission.
+    // garantit qu'on réutilise son jeton au lieu de créer une 2e soumission.
     clearTimeout(autoSaveTimeout);
     while (isAutoSaving) { await new Promise(r => setTimeout(r, 50)); }
     if (isLocked) return; // l'auto-save en vol a pu recevoir un 409 et verrouiller
     updateFormData();
 
-    // Validate required fields
-    const form = document.getElementById('questionnaire-form');
-    if (!form.checkValidity()) {
-        form.reportValidity();
+    // Touche Entrée avant la dernière étape : avancer, ne pas envoyer
+    if (hasNextStep()) {
+        goToNextStep();
         return;
     }
+
+    if (!checkRequiredFields(formStructure.sections, SCOPE_FORM)) return;
 
     // Confirm if already submitted
     if (wasAlreadySubmitted) {
@@ -482,27 +537,23 @@ async function submitForm(e) {
         }
     }
 
+    if (isSubmitting) return;
+    isSubmitting = true;
     try {
-        const result = await api(`/form/${slug}/submit`, {
-            method: 'POST',
-            body: JSON.stringify({
-                data: formData,
-                submission_id: submissionId,
-                action: 'submit'
-            })
-        });
+        const result = await sendSubmission('submit');
 
         // Update state
-        submissionId = result.id;
         wasAlreadySubmitted = true;
 
         // Save to localStorage
-        localStorage.setItem(STORAGE_KEY, JSON.stringify({
+        writeLocalCache(STORAGE_KEY, JSON.stringify({
             data: formData,
-            submissionId,
+            submissionToken,
             wasAlreadySubmitted,
             savedAt: new Date().toISOString()
         }));
+
+        removeLocalCache(STEP_STORAGE_KEY);
 
         // Show success
         document.getElementById('form-view').classList.add('hidden');
@@ -512,12 +563,19 @@ async function submitForm(e) {
     } catch (error) {
         if (error.status === 409) { lockForm(error.message); return; }
         alert('Erreur: ' + error.message);
+    } finally {
+        isSubmitting = false;
     }
 }
 
 // Event listeners
 document.getElementById('save-draft-btn').addEventListener('click', saveDraft);
 document.getElementById('questionnaire-form').addEventListener('submit', submitForm);
+// Revenir en arrière abandonne le signalement de l'étape quittée.
+document.getElementById('prev-step-btn').addEventListener('click', () => {
+    reportedSections = null;
+    renderReportedProblems(false);
+});
 
 // Init
 loadForm();

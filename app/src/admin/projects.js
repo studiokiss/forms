@@ -2,6 +2,9 @@ import { state } from './state.js';
 import { escapeHtml, formatDate, openModal, closeModal } from './utils.js';
 import { api } from './api.js';
 import { loadForms, editForm } from './forms.js';
+import { renderProjectForms } from './project-forms.js';
+
+const PROJECTS_TABLE_COLUMNS = 6;
 
 // ======== PROJECTS ========
 // Projects
@@ -34,7 +37,10 @@ async function loadProjects() {
                         return `
                         <tr>
                             <td><strong>${escapeHtml(p.name)}</strong></td>
-                            <td>${p.slug ? `<a href="/p/${encodeURIComponent(p.slug)}" target="_blank" class="btn btn-sm btn-secondary">Ouvrir</a>` : '-'}</td>
+                            <td>
+                                ${p.slug ? `<a href="/p/${encodeURIComponent(p.slug)}" target="_blank" class="btn btn-sm btn-secondary">Ouvrir</a>` : '-'}
+                                <div class="project-link-hint">Pour un seul répondant. À plusieurs, envoyez le lien d'un formulaire.</div>
+                            </td>
                             <td>${parseInt(formsCount)}</td>
                             <td><button class="btn btn-sm btn-secondary" onclick="viewProjectSubmissions(${parseInt(p.id)})">Voir</button></td>
                             <td>${escapeHtml(formatDate(p.created_at))}</td>
@@ -42,6 +48,9 @@ async function loadProjects() {
                                 <button class="btn btn-sm btn-secondary" onclick="editProject(${parseInt(p.id)})">Modifier</button>
                                 <button class="btn btn-sm btn-danger" onclick="deleteProject(${parseInt(p.id)})">Supprimer</button>
                             </td>
+                        </tr>
+                        <tr class="project-forms-row">
+                            <td colspan="${PROJECTS_TABLE_COLUMNS}">${renderProjectForms(p)}</td>
                         </tr>
                     `}).join('')}
                 </tbody>

@@ -171,13 +171,13 @@ describe('Tests de Sécurité', () => {
       expect(res.body.error).toBe('Action invalide');
     });
 
-    test('POST /api/form/:slug/submit - submission_id invalide retourne 400', async () => {
+    test('POST /api/form/:slug/submit - jeton de soumission mal formé retourne 400', async () => {
       const res = await request(app)
         .post('/api/form/valid-slug/submit')
-        .send({ data: {}, submission_id: 'not-a-number', action: 'save' });
+        .send({ data: {}, submission_token: 'trop-court', action: 'save' });
 
       expect(res.status).toBe(400);
-      expect(res.body.error).toBe('ID de soumission invalide');
+      expect(res.body.error).toBe('Jeton de soumission invalide');
     });
   });
 

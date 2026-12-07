@@ -328,7 +328,7 @@ describe('Public - notification à la soumission', () => {
 
     const res = await request(app)
       .post(`/api/form/${instance.slug}/submit`)
-      .send({ data: { f1: 'v2' }, action: 'submit', submission_id: first.body.id });
+      .send({ data: { f1: 'v2' }, action: 'submit', submission_token: first.body.token });
 
     expect(res.status).toBe(200);
     expect(res.body.was_already_submitted).toBe(true);

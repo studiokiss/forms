@@ -1,6 +1,8 @@
 const Database = require('better-sqlite3');
 const path = require('path');
 
+const { migrateSubmissionTokens } = require('./utils/submission-token');
+
 // Utiliser une base en mémoire pour les tests
 const isTest = process.env.NODE_ENV === 'test';
 const dbPath = isTest ? ':memory:' : path.join(__dirname, 'data', 'forms.db');
@@ -231,5 +233,9 @@ if (!modelMigrated) {
   });
   migrate();
 }
+
+// Migration v2 — jeton non devinable par soumission, seul identifiant accepté
+// par les routes publiques (les identifiants numériques sont énumérables).
+migrateSubmissionTokens(db);
 
 module.exports = db;

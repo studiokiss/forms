@@ -3,6 +3,7 @@ const router = express.Router();
 const db = require('../../database');
 const { authMiddleware, parseId } = require('./auth');
 const { nanoid } = require('../../utils/nanoid');
+const { findStructureError } = require('../../utils/form-structure');
 
 const VALID_FORM_STATUSES = ['draft', 'active'];
 
@@ -36,6 +37,9 @@ router.get('/', authMiddleware, (req, res) => {
 router.post('/', authMiddleware, async (req, res) => {
   const { title, project_id, structure, template_id } = req.body;
   if (!title) return res.status(400).json({ error: 'Le titre est requis' });
+
+  const structureError = structure ? findStructureError(structure) : null;
+  if (structureError) return res.status(400).json({ error: structureError });
 
   let formStructure = structure;
 
@@ -80,6 +84,9 @@ router.put('/:id', authMiddleware, (req, res) => {
   if (status && !VALID_FORM_STATUSES.includes(status)) {
     return res.status(400).json({ error: 'Statut de formulaire invalide' });
   }
+
+  const structureError = structure ? findStructureError(structure) : null;
+  if (structureError) return res.status(400).json({ error: structureError });
 
   const existing = db.prepare('SELECT * FROM forms WHERE id = ?').get(id);
   if (!existing) return res.status(404).json({ error: 'Formulaire non trouvé' });

@@ -20,7 +20,8 @@ async function sendEmbed(webhookUrl, embed) {
   const res = await fetch(webhookUrl, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ embeds: [embed] }),
+    // Un pseudo est une saisie libre : aucune mention ne doit faire sonner le salon.
+    body: JSON.stringify({ embeds: [embed], allowed_mentions: { parse: [] } }),
     signal: AbortSignal.timeout(TIMEOUT_MS),
   });
   if (!res.ok) {
@@ -30,8 +31,9 @@ async function sendEmbed(webhookUrl, embed) {
 
 // Fire-and-forget : un Discord en panne ne doit jamais faire échouer la
 // soumission du client. L'échec est loggé, jamais propagé.
-// Métadonnées uniquement — les réponses du client ne sortent pas de l'app.
-function notifySubmission({ webhookUrl, projectName, formTitle, isUpdate }) {
+// Métadonnées et pseudo uniquement — les réponses du client ne sortent pas de
+// l'app. `respondentName` vide : le champ est omis.
+function notifySubmission({ webhookUrl, projectName, formTitle, respondentName, isUpdate }) {
   const embed = {
     title: isUpdate ? 'Soumission mise à jour' : 'Nouvelle soumission',
     color: isUpdate ? 0xe67e22 : 0x2ecc71,
@@ -41,6 +43,9 @@ function notifySubmission({ webhookUrl, projectName, formTitle, isUpdate }) {
     ],
     timestamp: new Date().toISOString(),
   };
+  if (respondentName) {
+    embed.fields.push({ name: 'Pseudo', value: clampField(respondentName), inline: true });
+  }
   return sendEmbed(webhookUrl, embed).catch((err) => {
     console.error(`Webhook Discord en échec (projet « ${projectName} ») : ${err.message}`);
   });

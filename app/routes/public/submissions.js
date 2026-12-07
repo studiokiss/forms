@@ -5,6 +5,7 @@ const discord = require('../../services/discord');
 const submissions = require('../../services/submissions');
 const { isSubmissionToken } = require('../../utils/submission-token');
 const { findAnswersError } = require('../../utils/answers-validation');
+const { readSubmissionPseudo } = require('../../services/respondent-names');
 
 const ADMIN_LOCKED_STATUSES = ['validated', 'archived'];
 const LOCKED_SUBMISSION_ERROR = 'Cette soumission a été validée par Studio Kiss et ne peut plus être modifiée. Contactez-nous pour la rouvrir.';
@@ -102,13 +103,14 @@ function validateSubmitBody(body) {
 
 // Notification Discord après la réponse HTTP : fire-and-forget,
 // l'envoi ne conditionne jamais le résultat de la soumission.
-function notifyProjectOfSubmission(form, isUpdate) {
+function notifyProjectOfSubmission(form, data, isUpdate) {
   const project = db.prepare('SELECT name, discord_webhook FROM projects WHERE id = ?').get(form.project_id);
   if (project && project.discord_webhook) {
     discord.notifySubmission({
       webhookUrl: project.discord_webhook,
       projectName: project.name,
       formTitle: form.title,
+      respondentName: readSubmissionPseudo(JSON.parse(form.structure), data),
       isUpdate
     });
   }
@@ -146,7 +148,7 @@ router.post('/form/:slug/submit', (req, res) => {
     return res.status(400).json({ error: bodyError });
   }
 
-  const form = db.prepare('SELECT id, title, status, project_id FROM forms WHERE slug = ?').get(slug);
+  const form = db.prepare('SELECT id, title, status, project_id, structure FROM forms WHERE slug = ?').get(slug);
 
   if (!form) {
     return res.status(404).json({ error: 'Formulaire non trouvé' });
@@ -178,7 +180,7 @@ router.post('/form/:slug/submit', (req, res) => {
   res.json(toSubmitResponse(submission, action, wasAlreadySubmitted));
 
   if (action === 'submit' && form.project_id) {
-    notifyProjectOfSubmission(form, wasAlreadySubmitted);
+    notifyProjectOfSubmission(form, data, wasAlreadySubmitted);
   }
 });
 

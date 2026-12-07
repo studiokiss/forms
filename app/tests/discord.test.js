@@ -33,14 +33,12 @@ async function getAuthToken(app) {
   return res.body.token;
 }
 
-async function createProjectWithForm(app, token, webhook) {
+const DEFAULT_FIELDS = [{ id: 'f1', label: 'Champ', type: 'text', required: false }];
+
+async function createProjectWithForm(app, token, webhook, fields = DEFAULT_FIELDS) {
   const structure = {
     title: 'Form Webhook',
-    sections: [{
-      id: 's1',
-      title: 'Section',
-      fields: [{ id: 'f1', label: 'Champ', type: 'text', required: false }]
-    }]
+    sections: [{ id: 's1', title: 'Section', fields }]
   };
   const gabarit = (await request(app)
     .post('/api/admin/forms')
@@ -292,6 +290,38 @@ describe('Public - notification à la soumission', () => {
     expect(url).toBe(WEBHOOK_URL);
     expect(options.body).toContain('Nouvelle soumission');
     expect(options.body).not.toContain('ultra confidentielle');
+  });
+
+  test('formulaire à pseudo : le pseudo part, borné et sans mention, pas les réponses', async () => {
+    const fields = [
+      { id: 'qui', label: 'Pseudo', type: 'text', generator: 'pseudo' },
+      { id: 'f1', label: 'Champ', type: 'text' }
+    ];
+    const { instance } = await createProjectWithForm(app, token, WEBHOOK_URL, fields);
+    global.fetch.mockClear();
+
+    await request(app)
+      .post(`/api/form/${instance.slug}/submit`)
+      .send({ data: { qui: `  @everyone ${'x'.repeat(100)}`, f1: 'donnée ultra confidentielle' }, action: 'submit' });
+
+    const body = JSON.parse(global.fetch.mock.calls[0][1].body);
+    const pseudoField = body.embeds[0].fields.find(field => field.name === 'Pseudo');
+    expect(pseudoField.value.startsWith('@everyone x')).toBe(true);
+    expect(Array.from(pseudoField.value).length).toBeLessThanOrEqual(41);
+    expect(body.allowed_mentions).toEqual({ parse: [] });
+    expect(JSON.stringify(body)).not.toContain('ultra confidentielle');
+  });
+
+  test('formulaire sans champ pseudo, ou pseudo vide : pas de champ Pseudo', async () => {
+    const { instance } = await createProjectWithForm(app, token, WEBHOOK_URL);
+    global.fetch.mockClear();
+
+    await request(app)
+      .post(`/api/form/${instance.slug}/submit`)
+      .send({ data: { f1: 'x' }, action: 'submit' });
+
+    const body = JSON.parse(global.fetch.mock.calls[0][1].body);
+    expect(body.embeds[0].fields.map(field => field.name)).toEqual(['Projet', 'Formulaire']);
   });
 
   test('brouillon : aucune notification', async () => {

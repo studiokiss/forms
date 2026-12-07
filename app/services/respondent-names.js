@@ -54,4 +54,12 @@ function nameRespondents(submissions, pseudoFieldId) {
   });
 }
 
-module.exports = { MAX_NAME_LENGTH, findPseudoFieldId, nameRespondents };
+// Pseudo saisi dans une soumission, rogné et borné ; '' si le formulaire n'a
+// pas de champ pseudo ou s'il est resté vide.
+function readSubmissionPseudo(structure, data) {
+  const fields = (structure.sections || []).flatMap(section => section.fields || []);
+  const pseudoFieldId = findPseudoFieldId(fields);
+  return pseudoFieldId ? readPseudo(data, pseudoFieldId) : '';
+}
+
+module.exports = { MAX_NAME_LENGTH, findPseudoFieldId, nameRespondents, readSubmissionPseudo };

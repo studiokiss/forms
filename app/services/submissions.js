@@ -5,8 +5,11 @@ function findByToken(formId, token) {
   return db.prepare('SELECT * FROM submissions WHERE token = ? AND form_id = ?').get(token, formId);
 }
 
-function findLatest(formId) {
-  return db.prepare('SELECT * FROM submissions WHERE form_id = ? ORDER BY updated_at DESC LIMIT 1').get(formId);
+// La soumission d'un formulaire à répondant unique ; undefined s'il n'en a
+// aucune ou s'il en a plusieurs (aucune ne peut alors être attribuée).
+function findOnlyOne(formId) {
+  const candidates = db.prepare('SELECT * FROM submissions WHERE form_id = ? LIMIT 2').all(formId);
+  return candidates.length === 1 ? candidates[0] : undefined;
 }
 
 function create(formId, dataJson, status) {
@@ -27,4 +30,4 @@ function update(submission, dataJson, status) {
   return findByToken(submission.form_id, submission.token);
 }
 
-module.exports = { findByToken, findLatest, create, update };
+module.exports = { findByToken, findOnlyOne, create, update };

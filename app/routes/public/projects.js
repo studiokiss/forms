@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const db = require('../../database');
+const { findAnswersError } = require('../../utils/answers-validation');
 
 // Récupérer un projet par son slug (avec formulaires et données partagées)
 router.get('/project/:slug', (req, res) => {
@@ -59,6 +60,11 @@ router.post('/project/:slug/shared-data', (req, res) => {
   // Validation du slug
   if (!/^[a-zA-Z0-9_-]+$/.test(slug)) {
     return res.status(400).json({ error: 'Slug invalide' });
+  }
+
+  const dataError = findAnswersError(data);
+  if (dataError) {
+    return res.status(400).json({ error: dataError });
   }
 
   const project = db.prepare('SELECT id FROM projects WHERE slug = ?').get(slug);

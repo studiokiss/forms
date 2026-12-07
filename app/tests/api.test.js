@@ -874,7 +874,7 @@ describe('API Publique - Formulaires', () => {
       });
 
     const res = await request(app)
-      .get(`/api/form/${testForm.slug}/submission?submission_token=${createRes.body.token}`);
+      .get(`/api/form/${testForm.slug}/submission`).set('X-Submission-Token', createRes.body.token);
 
     expect(res.status).toBe(200);
     expect(res.body.token).toBe(createRes.body.token);
@@ -890,7 +890,7 @@ describe('API Publique - Formulaires', () => {
 
   test('GET /api/form/:slug/submission - soumission inexistante', async () => {
     const res = await request(app)
-      .get(`/api/form/${testForm.slug}/submission?submission_token=${'x'.repeat(32)}`);
+      .get(`/api/form/${testForm.slug}/submission`).set('X-Submission-Token', 'x'.repeat(32));
 
     expect(res.status).toBe(404);
   });

@@ -85,7 +85,7 @@ async function createSubmissionWithStatus(status) {
 
 async function getSubmission(slug, submissionToken) {
   return (await request(app)
-    .get(`/api/form/${slug}/submission?submission_token=${submissionToken}`)).body;
+    .get(`/api/form/${slug}/submission`).set('X-Submission-Token', submissionToken)).body;
 }
 
 describe('Public - verrouillage des soumissions validées', () => {

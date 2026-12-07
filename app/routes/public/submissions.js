@@ -4,10 +4,12 @@ const db = require('../../database');
 const discord = require('../../services/discord');
 const submissions = require('../../services/submissions');
 const { isSubmissionToken } = require('../../utils/submission-token');
+const { findAnswersError } = require('../../utils/answers-validation');
 
 const ADMIN_LOCKED_STATUSES = ['validated', 'archived'];
 const LOCKED_SUBMISSION_ERROR = 'Cette soumission a été validée par Studio Kiss et ne peut plus être modifiée. Contactez-nous pour la rouvrir.';
 const SUBMISSION_NOT_FOUND_ERROR = 'Soumission non trouvée';
+const SUBMISSION_TOKEN_HEADER = 'X-Submission-Token';
 const LEGACY_SUBMISSION_ID_ERROR = 'Cette page est obsolète : rechargez-la pour continuer.';
 
 // Les identifiants numériques se suivent et sont donc énumérables : toute
@@ -33,14 +35,16 @@ function opensProject(form, projectSlug) {
 // Récupérer une soumission existante (pour continuer à remplir)
 router.get('/form/:slug/submission', (req, res) => {
   const { slug } = req.params;
-  const { submission_token: token, project_slug: projectSlug } = req.query;
+  const { project_slug: projectSlug } = req.query;
+  // Le jeton voyage en en-tête : une URL finit dans les journaux d'accès.
+  const token = req.get(SUBMISSION_TOKEN_HEADER);
 
   // Validation du slug
   if (!/^[a-zA-Z0-9_-]+$/.test(slug)) {
     return res.status(400).json({ error: 'Slug invalide' });
   }
 
-  if (carriesLegacySubmissionId(req.query)) {
+  if (carriesLegacySubmissionId(req.query) || req.query.submission_token !== undefined) {
     return res.status(400).json({ error: LEGACY_SUBMISSION_ID_ERROR });
   }
 
@@ -58,12 +62,14 @@ router.get('/form/:slug/submission', (req, res) => {
   }
 
   // Sans jeton (reprise depuis un autre appareil, sans localStorage) : la
-  // dernière soumission du formulaire, réservée à qui présente le slug de son
-  // projet — sous le modèle "1 client par projet", le lien projet fait office
-  // d'accès. Le seul slug du formulaire (lien /f/) ne suffit pas, et un slug de
-  // projet absent ou faux répond comme un formulaire sans soumission.
+  // soumission du formulaire, réservée à qui présente le slug de son projet —
+  // sous le modèle "1 client par projet", le lien projet fait office d'accès.
+  // Le seul slug du formulaire (lien /f/) ne suffit pas, et un slug de projet
+  // absent ou faux répond comme un formulaire sans soumission. Dès qu'un
+  // formulaire compte plusieurs répondants, le lien projet ne rend plus rien :
+  // il donnerait à lire et à réécrire la réponse de quelqu'un d'autre.
   if (token === undefined) {
-    const latest = opensProject(form, projectSlug) ? submissions.findLatest(form.id) : null;
+    const latest = opensProject(form, projectSlug) ? submissions.findOnlyOne(form.id) : null;
     return res.json(latest ? toPublicSubmission(latest) : null);
   }
 
@@ -78,8 +84,9 @@ router.get('/form/:slug/submission', (req, res) => {
 function validateSubmitBody(body) {
   const { data, submission_token: token, action } = body;
 
-  if (!data || typeof data !== 'object' || Array.isArray(data)) {
-    return 'Données invalides';
+  const answersError = findAnswersError(data);
+  if (answersError) {
+    return answersError;
   }
   if (carriesLegacySubmissionId(body)) {
     return LEGACY_SUBMISSION_ID_ERROR;

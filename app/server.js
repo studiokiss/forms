@@ -8,6 +8,7 @@ const path = require('path');
 const rateLimit = require('express-rate-limit');
 
 const { createSubmitRateLimiter } = require('./utils/submit-rate-limit');
+const { rejectAmbiguousPath } = require('./utils/reject-ambiguous-path');
 
 // Vérification des variables d'environnement requises
 if (!process.env.ADMIN_PASSWORD) {
@@ -50,9 +51,21 @@ app.use(cors({
 }));
 
 // Logging des requêtes (combined format en prod, dev format sinon)
-app.use(morgan(isDev ? 'dev' : 'combined'));
+// En production, le chemin sans sa chaîne de requête : elle peut porter le
+// slug d'un projet, qui donne accès à ses réponses.
+morgan.token('path', req => req.originalUrl.split('?')[0]);
+const PRODUCTION_LOG_FORMAT = ':remote-addr [:date[clf]] ":method :path" :status :res[content-length] :response-time ms';
+app.use(morgan(isDev ? 'dev' : PRODUCTION_LOG_FORMAT));
+
+app.use(rejectAmbiguousPath);
 
 app.use(express.json({ limit: '1mb' }));
+
+// Les réponses d'API portent des réponses de formulaires : jamais en cache.
+app.use('/api', (req, res, next) => {
+  res.setHeader('Cache-Control', 'no-store');
+  next();
+});
 
 // Rate limiting pour le login admin (seulement en prod)
 const loginLimiter = rateLimit({
@@ -80,6 +93,7 @@ app.use('/api/admin', adminRoutes);
 
 // Rate limit sur submit AVANT les routes public
 app.use('/api/form/:slug/submit', submitLimiter);
+app.use('/api/project/:slug/shared-data', submitLimiter);
 app.use('/api', publicRoutes);
 
 // Headers restrictifs pour les fichiers uploadés (empêche l'exécution)

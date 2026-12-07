@@ -88,7 +88,7 @@ describe('Public - jeton de soumission', () => {
     expect(isSubmissionToken(created.token)).toBe(true);
 
     const resumed = await request(app)
-      .get(`/api/form/${form.slug}/submission?submission_token=${created.token}`);
+      .get(`/api/form/${form.slug}/submission`).set('X-Submission-Token', created.token);
     expect(resumed.status).toBe(200);
     expect(resumed.body.data.f1).toBe('premier jet');
     expect(resumed.body.status).toBe('draft');
@@ -111,7 +111,7 @@ describe('Public - jeton de soumission', () => {
       .post(`/api/form/${instance.slug}/submit`)
       .send({ data: { f1: 'x' }, action: 'save' });
     const byToken = await request(app)
-      .get(`/api/form/${instance.slug}/submission?submission_token=${created.body.token}`);
+      .get(`/api/form/${instance.slug}/submission`).set('X-Submission-Token', created.body.token);
     const latest = await request(app)
       .get(`/api/form/${instance.slug}/submission?project_slug=${project.slug}`);
 
@@ -127,9 +127,9 @@ describe('Public - jeton de soumission', () => {
     const submissionA = await saveDraft(formA.slug, 'réponse confidentielle de A');
 
     const foreign = await request(app)
-      .get(`/api/form/${formB.slug}/submission?submission_token=${submissionA.token}`);
+      .get(`/api/form/${formB.slug}/submission`).set('X-Submission-Token', submissionA.token);
     const unknown = await request(app)
-      .get(`/api/form/${formB.slug}/submission?submission_token=${UNKNOWN_TOKEN}`);
+      .get(`/api/form/${formB.slug}/submission`).set('X-Submission-Token', UNKNOWN_TOKEN);
 
     expect(foreign.status).toBe(404);
     expect(foreign.status).toBe(unknown.status);
@@ -198,7 +198,7 @@ describe('Public - jeton de soumission', () => {
     const numericId = db.prepare('SELECT id FROM submissions WHERE token = ?').get(created.token).id;
 
     const read = await request(app)
-      .get(`/api/form/${form.slug}/submission?submission_token=${numericId}`);
+      .get(`/api/form/${form.slug}/submission`).set('X-Submission-Token', numericId);
     const write = await request(app)
       .post(`/api/form/${form.slug}/submit`)
       .send({ data: { f1: 'écrasement' }, action: 'save', submission_token: numericId });
@@ -213,7 +213,7 @@ describe('Public - jeton de soumission', () => {
     await saveDraft(form.slug, 'réponse à protéger');
 
     const res = await request(app)
-      .get(`/api/form/${form.slug}/submission?submission_token=`);
+      .get(`/api/form/${form.slug}/submission`).set('X-Submission-Token', '');
 
     expect(res.status).toBe(400);
     expect(JSON.stringify(res.body)).not.toContain('réponse à protéger');
@@ -295,7 +295,7 @@ describe('Public - reprise sans jeton réservée au lien du projet', () => {
       .post(`/api/form/${instance.slug}/submit`)
       .send({ data: { f1: 'x' }, action: 'submit' });
     const readRes = await request(app)
-      .get(`/api/form/${instance.slug}/submission?submission_token=${submitRes.body.token}`);
+      .get(`/api/form/${instance.slug}/submission`).set('X-Submission-Token', submitRes.body.token);
 
     for (const res of [formRes, submitRes, readRes]) {
       expect(res.status).toBe(200);

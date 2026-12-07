@@ -24,6 +24,12 @@
   function generateId(text) {
     return text.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "").substring(0, 50);
   }
+  function createElement(tag, className, text) {
+    const element = document.createElement(tag);
+    if (className) element.className = className;
+    if (text !== void 0) element.textContent = text;
+    return element;
+  }
   function openModal(id) {
     document.getElementById(id).classList.add("active");
   }
@@ -166,6 +172,38 @@
     }
   }
 
+  // src/admin/editor-show-if.js
+  var NOTICE_ID = "field-show-if";
+  function findSourceLabel(fieldId) {
+    const source = state.currentFormStructure.sections.flatMap((section) => section.fields).find((field) => field.id === fieldId);
+    return source ? source.label : `${fieldId} (champ introuvable)`;
+  }
+  function describeShowIf(rule) {
+    const options = rule.includes.map((option) => `\xAB ${option} \xBB`).join(" ou ");
+    return `Affich\xE9 seulement si la r\xE9ponse \xE0 \xAB ${findSourceLabel(rule.field)} \xBB contient ${options}.`;
+  }
+  function showShowIfNotice(field, onRemove) {
+    const notice = document.getElementById(NOTICE_ID);
+    const hasRule = Boolean(field && field.show_if);
+    notice.classList.toggle("hidden", !hasRule);
+    if (!hasRule) {
+      notice.replaceChildren();
+      return;
+    }
+    const button = createElement("button", "btn btn-sm btn-secondary", "Retirer la condition");
+    button.type = "button";
+    button.addEventListener("click", () => {
+      delete field.show_if;
+      notice.replaceChildren(createElement("p", "field-show-if-text", "Condition retir\xE9e. Enregistrez le formulaire pour l'appliquer."));
+      onRemove();
+    });
+    notice.replaceChildren(
+      createElement("span", "form-label", "Condition d'affichage (show_if)"),
+      createElement("p", "field-show-if-text", describeShowIf(field.show_if)),
+      button
+    );
+  }
+
   // src/admin/editor.js
   function renderEditor() {
     const container = document.getElementById("editor-sections");
@@ -196,7 +234,7 @@
             <div class="editor-section-body editor-fields-container" data-section="${sIdx}">
                 ${section.fields.length === 0 ? '<p class="empty-fields-msg" style="color: var(--gray-500);">Aucun champ. Cliquez sur "+ Champ" pour en ajouter.</p>' : ""}
                 ${section.fields.map((field, fIdx) => `
-                    <div class="editor-field ${field.condition ? "conditional" : ""}" data-field="${fIdx}" data-section="${sIdx}" draggable="true">
+                    <div class="editor-field ${field.condition || field.show_if ? "conditional" : ""}" data-field="${fIdx}" data-section="${sIdx}" draggable="true">
                         <span class="drag-handle field-handle" title="Glisser pour r\xE9ordonner">
                             <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 8h16M4 16h16" />
@@ -204,7 +242,7 @@
                         </span>
                         <div class="editor-field-info">
                             <div class="editor-field-label">${escapeHtml(field.label)}</div>
-                            <div class="editor-field-type">${escapeHtml(getFieldTypeLabel(field.type))}${field.required ? " \u2022 Obligatoire" : ""}${field.condition ? " \u2022 Conditionnel" : ""}</div>
+                            <div class="editor-field-type">${escapeHtml(getFieldTypeLabel(field.type))}${field.required ? " \u2022 Obligatoire" : ""}${field.condition || field.show_if ? " \u2022 Conditionnel" : ""}</div>
                         </div>
                         <div class="editor-field-actions">
                             <button class="btn btn-sm btn-secondary" onclick="editField(${sIdx}, ${fIdx})">Modifier</button>
@@ -421,6 +459,7 @@
     document.getElementById("field-condition-field").value = "";
     document.getElementById("field-condition-value").value = "";
     updateConditionFieldSelect(sectionIdx);
+    showShowIfNotice(null);
     toggleFieldOptions();
     openModal("modal-field");
   }
@@ -434,6 +473,7 @@
     document.getElementById("field-options-input").value = (field.options || []).join("\n");
     document.getElementById("field-required-input").checked = field.required || false;
     updateConditionFieldSelect(sectionIdx, fieldIdx);
+    showShowIfNotice(field, renderEditor);
     if (field.condition) {
       document.getElementById("field-condition-field").value = field.condition.field;
       document.getElementById("field-condition-value").value = field.condition.value;
@@ -499,6 +539,9 @@
       };
     }
     if (state.editingFieldIndex !== null) {
+      const { show_if: showIf, generator } = state.currentFormStructure.sections[state.editingSectionIndex].fields[state.editingFieldIndex];
+      if (showIf) field.show_if = showIf;
+      if (generator && type === "text") field.generator = generator;
       state.currentFormStructure.sections[state.editingSectionIndex].fields[state.editingFieldIndex] = field;
     } else {
       state.currentFormStructure.sections[state.editingSectionIndex].fields.push(field);
@@ -623,6 +666,7 @@
                             <td>${parseInt(fieldsCount)}</td>
                             <td class="table-actions">
                                 <button class="btn btn-sm btn-secondary" onclick="editForm(${parseInt(f.id)})">Modifier</button>
+                                <a href="#recap/${parseInt(f.id)}" class="btn btn-sm btn-secondary">R\xE9cap</a>
                                 <button class="btn btn-sm btn-secondary" onclick="duplicateForm(${parseInt(f.id)})">Dupliquer</button>
                                 <button class="btn btn-sm btn-danger" onclick="deleteForm(${parseInt(f.id)})">Supprimer</button>
                             </td>
@@ -706,6 +750,7 @@
             ${renderFormStatusBadge(form.status)}
             <span class="project-form-meta">${parseInt(form.submissions_count) || 0} soumission(s)</span>
             <span class="project-form-actions">
+                <a href="#recap/${parseInt(form.id)}" class="btn btn-xs btn-ghost">R\xE9cap</a>
                 <a href="${formPath}" target="_blank" class="btn btn-xs btn-ghost">Ouvrir</a>
                 <button type="button" class="btn btn-xs btn-ghost" data-form-path="${escapeHtml(formPath)}" onclick="copyFormLink(this)">Copier le lien</button>
             </span>
@@ -1765,6 +1810,508 @@ Pour confirmer, tape le nom exact du projet :`
     });
   }
 
+  // src/admin/recap-picker.js
+  var LAST_FORM_STORAGE_KEY = "kiss_admin_recap_form";
+  var OUTSIDE_PROJECT_LABEL = "Hors projet";
+  var FORM_SELECT_ID = "recap-form-select";
+  function rememberForm(formId) {
+    localStorage.setItem(LAST_FORM_STORAGE_KEY, formId);
+  }
+  function readRememberedFormId(forms) {
+    const formId = parseInt(localStorage.getItem(LAST_FORM_STORAGE_KEY), 10);
+    return forms.some((form) => form.id === formId) ? formId : null;
+  }
+  function findOnlyAnsweredFormId(forms) {
+    const answered = forms.filter((form) => form.submitted_count > 0);
+    return answered.length === 1 ? answered[0].id : null;
+  }
+  function formatFormOption(form) {
+    const count = form.submitted_count;
+    const answers = count > 1 ? `${count} r\xE9ponses envoy\xE9es` : `${count} r\xE9ponse envoy\xE9e`;
+    return `${form.title} (${answers})`;
+  }
+  function appendFormOptions(select, forms) {
+    let group = null;
+    let groupProjectId;
+    forms.forEach((form) => {
+      if (group === null || form.project_id !== groupProjectId) {
+        group = document.createElement("optgroup");
+        group.label = form.project_name || OUTSIDE_PROJECT_LABEL;
+        groupProjectId = form.project_id;
+        select.append(group);
+      }
+      group.append(new Option(formatFormOption(form), form.id));
+    });
+  }
+  function renderFormPicker(forms, selectedFormId, onOpen) {
+    const picker = createElement("form", "recap-form-picker");
+    const label = createElement("label", "recap-form-label", "Formulaire");
+    label.htmlFor = FORM_SELECT_ID;
+    const select = createElement("select", "form-select");
+    select.id = FORM_SELECT_ID;
+    select.required = true;
+    select.append(new Option("Choisir un formulaire\u2026", ""));
+    appendFormOptions(select, forms);
+    select.value = selectedFormId || "";
+    const button = createElement("button", "btn btn-secondary btn-sm", "Afficher le r\xE9cap");
+    button.type = "submit";
+    picker.addEventListener("submit", (event) => {
+      event.preventDefault();
+      onOpen(parseInt(select.value, 10));
+    });
+    picker.append(label, select, button);
+    return picker;
+  }
+
+  // src/admin/recap-charts.js
+  var SVG_NAMESPACE = "http://www.w3.org/2000/svg";
+  var MAX_UNIT_CELLS = 20;
+  var FILLS = ["var(--gray-900)", "url(#recap-hatch)", "var(--gray-600)", "url(#recap-dots)", "url(#recap-lines)", "var(--gray-400)"];
+  var FULL_FILL = 0;
+  var OUTSIDE_OPTIONS_SUFFIX = " (hors options)";
+  var ROW_CELL = { width: 10, height: 8 };
+  var STACK_CELL = { width: 20, height: 11 };
+  var CELL_GAP = 1.5;
+  var CONTINUOUS_WIDTH = 200;
+  function formatShare(count, total) {
+    return `${count} sur ${total}`;
+  }
+  function renderRect(x, width, height, fill) {
+    const rect = document.createElementNS(SVG_NAMESPACE, "rect");
+    rect.setAttribute("x", x + 0.5);
+    rect.setAttribute("y", 0.5);
+    rect.setAttribute("width", width - 1);
+    rect.setAttribute("height", height - 1);
+    if (fill === null) rect.setAttribute("class", "recap-cell-empty");
+    else rect.style.fill = FILLS[fill];
+    return rect;
+  }
+  function listCellFills(segments, total) {
+    const fills = segments.flatMap((segment) => Array(segment.count).fill(segment.fill));
+    return [...fills, ...Array(Math.max(total - fills.length, 0)).fill(null)];
+  }
+  function renderUnitRects(segments, total, cell) {
+    return listCellFills(segments, total).map((fill, index) => renderRect(index * cell.width, cell.width - CELL_GAP, cell.height, fill));
+  }
+  function renderContinuousRects(segments, total, cell) {
+    const filled = segments.reduce((sum, segment) => sum + segment.count, 0);
+    const parts = filled < total ? [...segments, { count: total - filled, fill: null }] : segments;
+    let x = 0;
+    return parts.map((part) => {
+      const width = part.count / total * CONTINUOUS_WIDTH;
+      const rect = renderRect(x, width, cell.height, part.fill);
+      x += width;
+      return rect;
+    });
+  }
+  function renderBar(segments, total, cell) {
+    const hasUnits = total <= MAX_UNIT_CELLS;
+    const bar = document.createElementNS(SVG_NAMESPACE, "svg");
+    bar.setAttribute("class", hasUnits ? "recap-bar" : "recap-bar recap-bar-continuous");
+    bar.setAttribute("aria-hidden", "true");
+    bar.setAttribute("viewBox", `0 0 ${hasUnits ? total * cell.width : CONTINUOUS_WIDTH} ${cell.height}`);
+    if (!hasUnits) bar.setAttribute("preserveAspectRatio", "none");
+    bar.style.setProperty("--units", total);
+    bar.append(...hasUnits ? renderUnitRects(segments, total, cell) : renderContinuousRects(segments, total, cell));
+    return bar;
+  }
+  function listTallies(field) {
+    return [
+      ...field.options,
+      ...field.others.map((tally) => ({ ...tally, label: tally.label + OUTSIDE_OPTIONS_SUFFIX }))
+    ];
+  }
+  function renderRow(tally, askedCount, showNames) {
+    const row = createElement("li", "recap-row");
+    row.append(
+      createElement("span", "recap-row-label", tally.label),
+      renderBar([{ count: tally.count, fill: FULL_FILL }], askedCount, ROW_CELL),
+      createElement("span", "recap-share", formatShare(tally.count, askedCount))
+    );
+    if (showNames) row.append(createElement("span", "recap-names", tally.respondents.join(", ")));
+    return row;
+  }
+  function renderRows(tallies, askedCount, showNames) {
+    const list = createElement("ul", showNames ? "recap-rows recap-rows-named" : "recap-rows");
+    list.append(...tallies.map((tally) => renderRow(tally, askedCount, showNames)));
+    return list;
+  }
+  function renderRankedRows(field) {
+    const tallies = listTallies(field);
+    const chosen = tallies.filter((tally) => tally.count > 0).sort((a, b) => b.count - a.count);
+    const unchosen = tallies.filter((tally) => tally.count === 0);
+    const chart = createElement("div", "recap-chart");
+    chart.append(renderRows(chosen, field.asked_count, false));
+    if (unchosen.length > 0) {
+      chart.append(createElement("p", "recap-unchosen", `Jamais choisi : ${unchosen.map((tally) => tally.label).join(", ")}`));
+    }
+    return chart;
+  }
+  function renderLegendItem(tally, fill, askedCount) {
+    const item = createElement("li", "recap-legend-item");
+    const swatch = renderBar([{ count: 1, fill }], 1, ROW_CELL);
+    item.append(swatch, createElement("span", "recap-legend-label", tally.label), createElement("span", "recap-share", formatShare(tally.count, askedCount)));
+    return item;
+  }
+  function renderStack(field) {
+    const tallies = listTallies(field).map((tally, index) => ({ ...tally, fill: index % FILLS.length }));
+    const chosen = tallies.filter((tally) => tally.count > 0);
+    const chart = createElement("div", "recap-chart recap-stack");
+    const legend = createElement("ul", "recap-legend");
+    legend.append(...chosen.map((tally) => renderLegendItem(tally, tally.fill, field.asked_count)));
+    chart.append(renderBar(chosen, field.asked_count, STACK_CELL), legend);
+    return chart;
+  }
+
+  // src/admin/recap-questions.js
+  var QUESTION_ID_PREFIX = "recap-question-";
+  function isChoiceField(field) {
+    return Array.isArray(field.options);
+  }
+  function listQuestions(section, pseudoFieldId) {
+    return section.fields.filter((field) => field.id !== pseudoFieldId);
+  }
+  function describeConcerned(field, total) {
+    const persons = field.asked_count > 1 ? "personnes" : "personne";
+    return field.asked_count === 0 ? "Question conditionnelle, pos\xE9e \xE0 personne." : `Question conditionnelle, pos\xE9e \xE0 ${field.asked_count} ${persons} sur ${total}.`;
+  }
+  function renderFreeAnswers(field) {
+    if (field.answers.length === 0) return [createElement("p", "recap-muted", "Aucune r\xE9ponse.")];
+    return field.answers.map((answer) => {
+      const line = createElement("p", "recap-free-answer");
+      line.append(createElement("b", "recap-name", answer.respondent), createElement("span", "", answer.value));
+      return line;
+    });
+  }
+  function renderAnswers(field) {
+    if (field.asked_count === 0) return [];
+    return isChoiceField(field) ? [renderRows(listTallies(field), field.asked_count, true)] : renderFreeAnswers(field);
+  }
+  function renderQuestion(field, total) {
+    const question = createElement("section", "recap-question");
+    question.id = QUESTION_ID_PREFIX + field.id;
+    question.tabIndex = -1;
+    question.append(createElement("h3", "recap-question-label", field.label));
+    if (field.conditional) question.append(createElement("p", "recap-muted", describeConcerned(field, total)));
+    question.append(...renderAnswers(field));
+    return question;
+  }
+  function renderQuestionsView(recap) {
+    const container = createElement("div", "recap-questions");
+    recap.sections.forEach((section) => {
+      const questions = listQuestions(section, recap.pseudo_field_id);
+      if (questions.length === 0) return;
+      const part = createElement("section", "recap-part");
+      part.append(
+        createElement("h2", "recap-part-title", section.title),
+        ...questions.map((field) => renderQuestion(field, recap.total))
+      );
+      container.append(part);
+    });
+    return container;
+  }
+
+  // src/admin/recap-links.js
+  var TAB_SUMMARY = "synthese";
+  var TAB_QUESTIONS = "questions";
+  var TAB_RESPONDENT = "repondant";
+  var TABS = [
+    { id: TAB_SUMMARY, label: "Synth\xE8se" },
+    { id: TAB_QUESTIONS, label: "Par question" },
+    { id: TAB_RESPONDENT, label: "Par r\xE9pondant" }
+  ];
+  function buildRecapHash(formId, tab, target) {
+    const base = `#recap/${formId}/${tab}`;
+    return target ? `${base}/${encodeURIComponent(target)}` : base;
+  }
+  function readRecapPath(rest) {
+    const [tab, rawTarget] = rest;
+    if (!TABS.some((known) => known.id === tab)) return { tab: TAB_SUMMARY, target: null };
+    if (!rawTarget) return { tab, target: null };
+    try {
+      return { tab, target: decodeURIComponent(rawTarget) };
+    } catch (error) {
+      if (!(error instanceof URIError)) throw error;
+      return { tab: TAB_SUMMARY, target: null };
+    }
+  }
+
+  // src/admin/recap-respondent.js
+  var DRAFT_STATUS = "draft";
+  var ROSTER_LINK_ID_PREFIX = "recap-who-";
+  function renderRosterEntry(respondent, index, formId, selectedName) {
+    const item = createElement("li", "recap-roster-item");
+    const isDraft = respondent.status === DRAFT_STATUS;
+    if (!respondent.included) {
+      item.append(createElement("span", "recap-roster-out", `${respondent.name}, brouillon non compt\xE9`));
+      return item;
+    }
+    const link = createElement("a", "recap-roster-link", respondent.name);
+    link.id = ROSTER_LINK_ID_PREFIX + index;
+    link.href = buildRecapHash(formId, TAB_RESPONDENT, respondent.name);
+    if (respondent.name === selectedName) link.setAttribute("aria-current", "true");
+    item.append(link);
+    if (isDraft) item.append(createElement("span", "recap-roster-note", " (brouillon)"));
+    return item;
+  }
+  function renderRoster(recap, selectedName) {
+    const roster = createElement("nav", "recap-roster");
+    roster.setAttribute("aria-label", "R\xE9pondants");
+    const list = createElement("ul", "recap-roster-list");
+    list.append(...recap.respondents.map((respondent, index) => renderRosterEntry(respondent, index, recap.form.id, selectedName)));
+    roster.append(list);
+    return roster;
+  }
+  function listAnswers(field, respondentName) {
+    if (isChoiceField(field)) {
+      return [...field.options, ...field.others].filter((tally) => tally.respondents.includes(respondentName)).map((tally) => tally.label);
+    }
+    return field.answers.filter((answer) => answer.respondent === respondentName).map((answer) => answer.value);
+  }
+  function renderAnswerValue(answers, wasAsked) {
+    if (!wasAsked) return createElement("dd", "recap-answer-value recap-muted", "Question non pos\xE9e");
+    if (answers.length === 0) return createElement("dd", "recap-answer-value recap-muted", "Sans r\xE9ponse");
+    const value = createElement("dd", "recap-answer-value");
+    value.append(...answers.map((answer) => createElement("span", "recap-answer-line", answer)));
+    return value;
+  }
+  function renderAnswerRow(field, respondentName) {
+    const row = createElement("div", "recap-answer");
+    row.append(
+      createElement("dt", "recap-answer-label", field.label),
+      renderAnswerValue(listAnswers(field, respondentName), !field.not_asked.includes(respondentName))
+    );
+    return row;
+  }
+  function renderPersonSections(recap, respondentName) {
+    return recap.sections.flatMap((section) => {
+      const questions = listQuestions(section, recap.pseudo_field_id);
+      if (questions.length === 0) return [];
+      const part = createElement("section", "recap-part");
+      const answers = createElement("dl", "recap-answers");
+      answers.append(...questions.map((field) => renderAnswerRow(field, respondentName)));
+      part.append(createElement("h3", "recap-part-title", section.title), answers);
+      return [part];
+    });
+  }
+  function renderPerson(recap, selectedName) {
+    const person = createElement("div", "recap-person");
+    if (!selectedName) {
+      person.append(createElement("p", "recap-prompt", "Choisissez un pseudo pour lire toutes ses r\xE9ponses."));
+      return person;
+    }
+    person.append(createElement("h2", "recap-person-name", selectedName), ...renderPersonSections(recap, selectedName));
+    return person;
+  }
+  function renderRespondentView(recap, selectedName) {
+    const container = createElement("div", "recap-by-respondent");
+    container.append(renderRoster(recap, selectedName), renderPerson(recap, selectedName));
+    return container;
+  }
+
+  // src/admin/recap-synthesis.js
+  var KIND_SINGLE = "single";
+  var KIND_FREE = "free";
+  var COPY_DONE_MESSAGE = "Compte rendu copi\xE9.";
+  var COPY_REFUSED_MESSAGE = "Le navigateur a refus\xE9 la copie. Le texte est s\xE9lectionn\xE9 ci-dessous : copiez-le au clavier.";
+  function showCopyFallback(text, box) {
+    const area = createElement("textarea", "recap-copy-text");
+    area.readOnly = true;
+    area.value = text;
+    area.setAttribute("aria-label", "Compte rendu \xE0 copier");
+    box.replaceChildren(area);
+    area.focus();
+    area.select();
+  }
+  function renderCopy(text) {
+    const copy = createElement("div", "recap-copy");
+    const button = createElement("button", "btn btn-secondary btn-sm", "Copier le compte rendu");
+    button.type = "button";
+    const status = createElement("p", "recap-copy-status");
+    status.setAttribute("role", "status");
+    const fallback = createElement("div", "recap-copy-fallback");
+    button.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(text);
+      } catch (error) {
+        status.textContent = COPY_REFUSED_MESSAGE;
+        showCopyFallback(text, fallback);
+        return;
+      }
+      fallback.replaceChildren();
+      status.textContent = COPY_DONE_MESSAGE;
+    });
+    copy.append(button, status, fallback);
+    return copy;
+  }
+  function renderAttentionPoint(point) {
+    const item = createElement("li", "recap-attention-item");
+    const detail = createElement("p", "recap-attention-detail");
+    detail.append(
+      `${point.count > 1 ? "r\xE9pondent" : "r\xE9pond"} \xAB\xA0${point.option}\xA0\xBB : `,
+      createElement("b", "recap-name", point.respondents.join(", "))
+    );
+    const text = createElement("div", "recap-attention-text");
+    text.append(createElement("p", "recap-attention-question", point.label), detail);
+    item.append(createElement("span", "recap-attention-share", formatShare(point.count, point.asked_count)), text);
+    return item;
+  }
+  function renderAttention(points) {
+    const block = createElement("section", "recap-attention");
+    const list = createElement("ul", "recap-attention-list");
+    list.append(...points.map(renderAttentionPoint));
+    block.append(
+      createElement("h2", "recap-part-title", "Points d'attention"),
+      createElement("p", "recap-muted", "Les questions o\xF9 une bonne part du groupe r\xE9pond non, aucun ou ne pas savoir, de la plus partag\xE9e \xE0 la moins partag\xE9e."),
+      list
+    );
+    return block;
+  }
+  function renderChart(question, field) {
+    const hasAnswer = field.asked_count > 0 && listTallies(field).some((tally) => tally.count > 0);
+    if (!hasAnswer) return [];
+    return [question.kind === KIND_SINGLE ? renderStack(field) : renderRankedRows(field)];
+  }
+  function renderFreeLink(field, formId) {
+    if (field.answers.length === 0) return [];
+    const link = createElement("a", "recap-link", "Lire ces r\xE9ponses");
+    link.href = buildRecapHash(formId, TAB_QUESTIONS, field.id);
+    return [link];
+  }
+  function renderItem(question, field, formId) {
+    const item = createElement("div", "recap-item");
+    const text = createElement("div", "recap-item-text");
+    text.append(
+      createElement("h3", "recap-question-label", question.label),
+      createElement("p", "recap-sentences", question.sentences.join(" "))
+    );
+    item.append(text);
+    if (question.kind === KIND_FREE) text.append(...renderFreeLink(field, formId));
+    else item.append(...renderChart(question, field));
+    return item;
+  }
+  function renderPart(section, fieldsById, formId) {
+    const part = createElement("section", "recap-part");
+    part.append(
+      createElement("h2", "recap-part-title", section.title),
+      ...section.questions.map((question) => renderItem(question, fieldsById.get(question.id), formId))
+    );
+    return part;
+  }
+  function renderSynthesisView(recap) {
+    const { summary } = recap;
+    const fieldsById = new Map(recap.sections.flatMap((section) => section.fields).map((field) => [field.id, field]));
+    const container = createElement("div", "recap-synthesis");
+    const who = createElement("section", "recap-who");
+    who.append(createElement("h2", "recap-who-title", "Ont r\xE9pondu"), renderRoster(recap, null));
+    container.append(who, renderCopy(summary.text));
+    if (summary.attention.length > 0) container.append(renderAttention(summary.attention));
+    container.append(...summary.sections.map((section) => renderPart(section, fieldsById, recap.form.id)));
+    return container;
+  }
+
+  // src/admin/recap.js
+  var DEFAULT_TITLE = "R\xE9cap des r\xE9ponses";
+  var TAB_LINK_ID_PREFIX = "recap-tab-";
+  var view = { forms: [], formId: null, recap: null, includeDrafts: false, path: { tab: TAB_SUMMARY, target: null } };
+  async function loadRecap(includeDrafts) {
+    view.recap = await api(`/admin/forms/${view.formId}/recap?include_drafts=${includeDrafts ? 1 : 0}`);
+    view.includeDrafts = includeDrafts;
+  }
+  function renderPicker(selectedFormId) {
+    const picker = view.forms.length === 0 ? [] : [renderFormPicker(view.forms, selectedFormId, (formId) => navigateTo("recap", { id: formId }))];
+    document.getElementById("recap-picker").replaceChildren(...picker);
+  }
+  function renderWithoutRecap(message, messageClass) {
+    view.recap = null;
+    view.formId = null;
+    renderPicker(readRememberedFormId(view.forms));
+    document.getElementById("recap-form-title").textContent = DEFAULT_TITLE;
+    document.getElementById("recap-lead").textContent = "";
+    document.getElementById("recap-actions").classList.add("hidden");
+    document.getElementById("recap-content").replaceChildren(createElement("p", messageClass, message));
+  }
+  async function openForm(formId, path) {
+    const includeDrafts = formId === view.formId && view.includeDrafts;
+    Object.assign(view, { formId, path });
+    try {
+      await loadRecap(includeDrafts);
+    } catch (error) {
+      renderWithoutRecap(error.message, "message message-error");
+      return;
+    }
+    rememberForm(formId);
+    document.getElementById("recap-include-drafts").checked = includeDrafts;
+    document.getElementById("recap-actions").classList.remove("hidden");
+    renderPicker(formId);
+    renderRecap();
+    focusTarget();
+  }
+  async function viewRecap(requestedFormId, rest) {
+    showView("recap");
+    view.forms = await api("/admin/recap/forms");
+    const formId = requestedFormId || findOnlyAnsweredFormId(view.forms);
+    if (!formId) {
+      const message = view.forms.length === 0 ? "Aucun formulaire pour l'instant. Cr\xE9ez-en un pour lire ici le r\xE9cap de ses r\xE9ponses." : "Choisissez un formulaire pour lire le r\xE9cap de ses r\xE9ponses.";
+      renderWithoutRecap(message, "recap-prompt");
+      return;
+    }
+    if (!requestedFormId) history.replaceState(null, "", buildRecapHash(formId, TAB_SUMMARY));
+    await openForm(formId, readRecapPath(rest));
+  }
+  async function toggleRecapDrafts(includeDrafts) {
+    try {
+      await loadRecap(includeDrafts);
+    } catch (error) {
+      document.getElementById("recap-include-drafts").checked = view.includeDrafts;
+      alert(error.message);
+      return;
+    }
+    renderRecap();
+  }
+  function focusTarget() {
+    if (view.path.tab !== TAB_QUESTIONS || !view.path.target) return;
+    const question = document.getElementById(QUESTION_ID_PREFIX + view.path.target);
+    if (!question) return;
+    question.scrollIntoView();
+    question.focus({ preventScroll: true });
+  }
+  function renderTabs(formId, currentTab) {
+    const tabs = createElement("nav", "recap-tabs");
+    tabs.setAttribute("aria-label", "Lectures du r\xE9cap");
+    TABS.forEach((tab) => {
+      const link = createElement("a", "recap-tab", tab.label);
+      link.id = TAB_LINK_ID_PREFIX + tab.id;
+      link.href = buildRecapHash(formId, tab.id);
+      if (tab.id === currentTab) link.setAttribute("aria-current", "page");
+      tabs.append(link);
+    });
+    return tabs;
+  }
+  function renderNoAnswer(recap) {
+    const hasOnlyExcludedDrafts = recap.counts.draft > 0 && !recap.include_drafts;
+    const message = hasOnlyExcludedDrafts ? "Aucune r\xE9ponse envoy\xE9e pour l'instant. Cochez \xAB Inclure les brouillons \xBB pour lire les r\xE9ponses en cours." : "Aucune r\xE9ponse pour l'instant.";
+    return createElement("p", "recap-prompt", message);
+  }
+  function findSelectedName(recap, target) {
+    return recap.respondents.some((respondent) => respondent.included && respondent.name === target) ? target : null;
+  }
+  function renderTab(recap, path) {
+    if (path.tab === TAB_QUESTIONS) return renderQuestionsView(recap);
+    if (path.tab === TAB_RESPONDENT) return renderRespondentView(recap, findSelectedName(recap, path.target));
+    return renderSynthesisView(recap);
+  }
+  function renderRecap() {
+    const { recap, path } = view;
+    const focusedId = document.activeElement.id;
+    document.getElementById("recap-form-title").textContent = recap.form.title;
+    document.getElementById("recap-lead").textContent = recap.summary.participation.sentences.join(" ");
+    const content = recap.total === 0 ? [renderNoAnswer(recap)] : [renderTabs(recap.form.id, path.tab), renderTab(recap, path)];
+    document.getElementById("recap-content").replaceChildren(...content);
+    const focused = focusedId ? document.getElementById(focusedId) : null;
+    if (focused) focused.focus();
+  }
+
   // src/admin/router.js
   function navigateTo(route, params = {}) {
     let hash = route;
@@ -1778,7 +2325,8 @@ Pour confirmer, tape le nom exact du projet :`
     const parts = hash.split("/");
     return {
       view: parts[0],
-      id: parts[1] ? parseInt(parts[1], 10) : null
+      id: parts[1] ? parseInt(parts[1], 10) : null,
+      rest: parts.slice(2)
     };
   }
   async function handleRoute() {
@@ -1807,6 +2355,9 @@ Pour confirmer, tape le nom exact du projet :`
           } else {
             navigateTo("forms");
           }
+          break;
+        case "recap":
+          await viewRecap(Number.isInteger(route.id) && route.id > 0 ? route.id : null, route.rest);
           break;
         case "submission":
           if (route.id && Number.isInteger(route.id) && route.id > 0) {
@@ -1868,6 +2419,7 @@ Pour confirmer, tape le nom exact du projet :`
     editProject,
     deleteProject,
     copyFormLink,
+    toggleRecapDrafts,
     loadForms,
     openFormModal,
     createForm,

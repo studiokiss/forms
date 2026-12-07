@@ -23,6 +23,14 @@ export function generateId(text) {
     return text.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '').substring(0, 50);
 }
 
+// Construit un élément sans passer par innerHTML : `text` est posé en textContent.
+export function createElement(tag, className, text) {
+    const element = document.createElement(tag);
+    if (className) element.className = className;
+    if (text !== undefined) element.textContent = text;
+    return element;
+}
+
 export function openModal(id) { document.getElementById(id).classList.add('active'); }
 export function closeModal(id) { document.getElementById(id).classList.remove('active'); }
 

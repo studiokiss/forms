@@ -2,6 +2,7 @@ import { viewProjectSubmissions } from './submissions.js';
 import { editForm } from './forms.js';
 import { viewSubmission } from './submissions.js';
 import { showView } from './dashboard.js';
+import { viewRecap } from './recap.js';
 
 // ======== ROUTER ========
 // ============ URL ROUTING ============
@@ -19,7 +20,8 @@ function parseRoute() {
     const parts = hash.split('/');
     return {
         view: parts[0],
-        id: parts[1] ? parseInt(parts[1], 10) : null
+        id: parts[1] ? parseInt(parts[1], 10) : null,
+        rest: parts.slice(2)
     };
 }
 
@@ -50,6 +52,9 @@ async function handleRoute() {
                 } else {
                     navigateTo('forms');
                 }
+                break;
+            case 'recap':
+                await viewRecap(Number.isInteger(route.id) && route.id > 0 ? route.id : null, route.rest);
                 break;
             case 'submission':
                 if (route.id && Number.isInteger(route.id) && route.id > 0) {

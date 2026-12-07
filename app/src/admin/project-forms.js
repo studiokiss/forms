@@ -16,6 +16,7 @@ function renderProjectForm(form) {
             ${renderFormStatusBadge(form.status)}
             <span class="project-form-meta">${parseInt(form.submissions_count) || 0} soumission(s)</span>
             <span class="project-form-actions">
+                <a href="#recap/${parseInt(form.id)}" class="btn btn-xs btn-ghost">Récap</a>
                 <a href="${formPath}" target="_blank" class="btn btn-xs btn-ghost">Ouvrir</a>
                 <button type="button" class="btn btn-xs btn-ghost" data-form-path="${escapeHtml(formPath)}" onclick="copyFormLink(this)">Copier le lien</button>
             </span>

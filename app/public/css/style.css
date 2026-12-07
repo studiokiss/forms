@@ -89,6 +89,7 @@ body {
 .subtitle {
     color: var(--gray-600);
     font-size: 16px;
+    white-space: pre-line;
 }
 
 /* Form */

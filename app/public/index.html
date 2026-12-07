@@ -6,6 +6,7 @@
     <meta name="robots" content="noindex, nofollow">
     <title>Questionnaire - Studio Kiss</title>
     <link rel="stylesheet" href="/css/style.css">
+    <link rel="stylesheet" href="/css/form-problems.css">
 </head>
 <body>
     <div class="container" id="form-container">
@@ -32,16 +33,29 @@
                 <p class="subtitle" id="form-description"></p>
             </header>
 
-            <form id="questionnaire-form" class="form">
+            <form id="questionnaire-form" class="form" novalidate>
+                <div id="form-steps" class="progress-container hidden">
+                    <div class="progress-bar" id="form-steps-bar" role="progressbar" aria-labelledby="form-steps-label" aria-valuemin="1"></div>
+                    <p class="progress-text" id="form-steps-label" aria-live="polite"></p>
+                </div>
+
                 <div id="sections-container"></div>
 
                 <div id="submission-warning" class="message message-warning hidden">
                     Ce formulaire a déjà été soumis. Si vous le modifiez et le soumettez à nouveau, Studio Kiss sera notifié de vos modifications.
                 </div>
 
+                <div id="form-problems" class="form-problems hidden"></div>
+
                 <div class="form-actions" style="display: flex; gap: 15px; flex-wrap: wrap; margin-top: 30px;">
+                    <button type="button" class="btn btn-secondary hidden" id="prev-step-btn">
+                        Précédent
+                    </button>
                     <button type="button" class="btn btn-secondary" id="save-draft-btn">
                         Sauvegarder le brouillon
+                    </button>
+                    <button type="button" class="btn btn-primary hidden" id="next-step-btn">
+                        Suivant
                     </button>
                     <button type="submit" class="submit-button" id="submit-btn">
                         Soumettre le formulaire
@@ -129,6 +143,11 @@
         </div>
     </footer>
 
+    <script src="/js/form-storage.js"></script>
+    <script src="/js/form-conditions.js"></script>
+    <script src="/js/form-validation.js"></script>
+    <script src="/js/form-steps.js"></script>
+    <script src="/js/pseudo-generator.js"></script>
     <script src="/js/app.js"></script>
 </body>
 </html>

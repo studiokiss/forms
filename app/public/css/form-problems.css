@@ -1,0 +1,80 @@
+/* Réponses manquantes de /f/ : message sous le champ et résumé près des
+   boutons. Le rouge #b3261e tient 6,5:1 sur blanc ; le signe « ! » et le texte
+   portent l'information, pas la couleur seule. */
+
+.field-error {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    margin-top: 10px;
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 1.4;
+    color: #b3261e;
+}
+
+.field-error::before,
+.form-problems-text::before {
+    content: "!";
+    flex-shrink: 0;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background: #b3261e;
+    color: white;
+    font-size: 13px;
+    font-weight: 700;
+    line-height: 18px;
+    text-align: center;
+}
+
+.field-input[aria-invalid="true"],
+.field-textarea[aria-invalid="true"],
+.field-select[aria-invalid="true"] {
+    border-color: #b3261e;
+    border-width: 2px;
+}
+
+.form-problems {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 20px;
+    margin-top: 28px;
+    padding: 14px 16px;
+    border: 2px solid #b3261e;
+    border-radius: var(--radius);
+    background: white;
+}
+
+.form-problems.hidden {
+    display: none;
+}
+
+.form-problems-text {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    font-size: 15px;
+    font-weight: 600;
+    line-height: 1.4;
+    color: var(--gray-900);
+}
+
+.form-problems-link {
+    padding: 0;
+    border: none;
+    background: none;
+    font: inherit;
+    font-size: 15px;
+    color: #b3261e;
+    text-align: left;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    cursor: pointer;
+}
+
+.form-problems-link:focus-visible {
+    outline: 2px solid var(--gray-900);
+    outline-offset: 3px;
+}

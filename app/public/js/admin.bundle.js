@@ -693,7 +693,48 @@
     });
   }
 
+  // src/admin/project-forms.js
+  var COPIED_LABEL_DURATION_MS = 2e3;
+  function renderFormStatusBadge(status) {
+    return status === "active" ? '<span class="badge badge-sm badge-validated">Publi\xE9</span>' : '<span class="badge badge-sm badge-draft">Brouillon</span>';
+  }
+  function renderProjectForm(form) {
+    const formPath = `/f/${encodeURIComponent(form.slug)}`;
+    return `
+        <li class="project-form">
+            <span class="project-form-title">${escapeHtml(form.title)}</span>
+            ${renderFormStatusBadge(form.status)}
+            <span class="project-form-meta">${parseInt(form.submissions_count) || 0} soumission(s)</span>
+            <span class="project-form-actions">
+                <a href="${formPath}" target="_blank" class="btn btn-xs btn-ghost">Ouvrir</a>
+                <button type="button" class="btn btn-xs btn-ghost" data-form-path="${escapeHtml(formPath)}" onclick="copyFormLink(this)">Copier le lien</button>
+            </span>
+        </li>
+    `;
+  }
+  function renderProjectForms(project) {
+    if (project.forms.length === 0) {
+      return '<p class="project-forms-empty">Aucun formulaire dans ce projet.</p>';
+    }
+    return `<ul class="project-forms">${project.forms.map(renderProjectForm).join("")}</ul>`;
+  }
+  async function copyFormLink(button) {
+    const link = window.location.origin + button.dataset.formPath;
+    try {
+      await navigator.clipboard.writeText(link);
+    } catch (error) {
+      window.prompt("Le navigateur a refus\xE9 la copie automatique. Copiez le lien :", link);
+      return;
+    }
+    const initialLabel = button.textContent;
+    button.textContent = "Lien copi\xE9";
+    setTimeout(() => {
+      button.textContent = initialLabel;
+    }, COPIED_LABEL_DURATION_MS);
+  }
+
   // src/admin/projects.js
+  var PROJECTS_TABLE_COLUMNS = 6;
   async function loadProjects() {
     state.projects = await api("/admin/projects");
     if (state.projects.length === 0) {
@@ -722,7 +763,10 @@
         return `
                         <tr>
                             <td><strong>${escapeHtml(p.name)}</strong></td>
-                            <td>${p.slug ? `<a href="/p/${encodeURIComponent(p.slug)}" target="_blank" class="btn btn-sm btn-secondary">Ouvrir</a>` : "-"}</td>
+                            <td>
+                                ${p.slug ? `<a href="/p/${encodeURIComponent(p.slug)}" target="_blank" class="btn btn-sm btn-secondary">Ouvrir</a>` : "-"}
+                                <div class="project-link-hint">Pour un seul r\xE9pondant. \xC0 plusieurs, envoyez le lien d'un formulaire.</div>
+                            </td>
                             <td>${parseInt(formsCount)}</td>
                             <td><button class="btn btn-sm btn-secondary" onclick="viewProjectSubmissions(${parseInt(p.id)})">Voir</button></td>
                             <td>${escapeHtml(formatDate(p.created_at))}</td>
@@ -730,6 +774,9 @@
                                 <button class="btn btn-sm btn-secondary" onclick="editProject(${parseInt(p.id)})">Modifier</button>
                                 <button class="btn btn-sm btn-danger" onclick="deleteProject(${parseInt(p.id)})">Supprimer</button>
                             </td>
+                        </tr>
+                        <tr class="project-forms-row">
+                            <td colspan="${PROJECTS_TABLE_COLUMNS}">${renderProjectForms(p)}</td>
                         </tr>
                     `;
       }).join("")}
@@ -1820,6 +1867,7 @@ Pour confirmer, tape le nom exact du projet :`
     selectMedia,
     editProject,
     deleteProject,
+    copyFormLink,
     loadForms,
     openFormModal,
     createForm,

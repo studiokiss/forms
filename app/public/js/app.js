@@ -15,7 +15,7 @@ function escapeHtml(text) {
 // State
 let formData = {};
 let formStructure = null;
-let submissionId = null;
+let submissionToken = null;
 let wasAlreadySubmitted = false;
 let isLocked = false; // soumission validée/archivée par l'admin : lecture seule
 let autoSaveTimeout = null;
@@ -83,19 +83,17 @@ async function loadForm() {
 async function loadExistingData() {
     const urlParams = new URLSearchParams(window.location.search);
 
-    // Check URL for submission_id
-    const urlSubmissionId = urlParams.get('submission_id');
+    // Check URL for submission_token
+    const urlSubmissionToken = urlParams.get('submission_token');
 
-    if (urlSubmissionId) {
+    if (urlSubmissionToken) {
         try {
-            const submission = await api(`/form/${slug}/submission?submission_id=${urlSubmissionId}`);
-            if (submission) {
-                submissionId = submission.id;
-                formData = submission.data;
-                wasAlreadySubmitted = submission.status === 'submitted' || submission.status === 'validated';
-                isLocked = submission.status === 'validated' || submission.status === 'archived';
-                return;
-            }
+            const submission = await api(`/form/${slug}/submission?submission_token=${encodeURIComponent(urlSubmissionToken)}`);
+            submissionToken = submission.token;
+            formData = submission.data;
+            wasAlreadySubmitted = submission.status === 'submitted' || submission.status === 'validated';
+            isLocked = submission.status === 'validated' || submission.status === 'archived';
+            return;
         } catch (e) {
             // No existing submission found
         }
@@ -107,23 +105,11 @@ async function loadExistingData() {
         try {
             const parsed = JSON.parse(stored);
             formData = parsed.data || {};
-            submissionId = parsed.submissionId || null;
-            wasAlreadySubmitted = parsed.wasAlreadySubmitted || false;
+            const isLegacyDraft = isDraftFromBeforeTokens(parsed);
+            submissionToken = isLegacyDraft ? null : (parsed.submissionToken || null);
+            wasAlreadySubmitted = isLegacyDraft ? false : (parsed.wasAlreadySubmitted || false);
 
-            // Le statut n'est pas persisté localement : l'admin a pu verrouiller
-            // la soumission entre-temps. En cas de verrou, afficher la version
-            // serveur (validée) plutôt qu'un cache local divergent.
-            if (submissionId) {
-                try {
-                    const submission = await api(`/form/${slug}/submission?submission_id=${submissionId}`);
-                    if (submission) {
-                        isLocked = submission.status === 'validated' || submission.status === 'archived';
-                        if (isLocked) formData = submission.data;
-                    }
-                } catch (e) {
-                    // Hors ligne : le serveur tranchera (409) à la première sauvegarde
-                }
-            }
+            if (submissionToken) await applyServerLock();
             return; // Données existantes, on ne prérempli pas
         } catch (e) {
             // Invalid stored data, ignore
@@ -138,6 +124,26 @@ async function loadExistingData() {
         } catch (e) {
             // Invalid prefill code, ignore
         }
+    }
+}
+
+// Un brouillon enregistré avant les jetons ne porte qu'un identifiant numérique,
+// que le serveur refuse. Ses réponses locales sont gardées mais repartent d'une
+// soumission neuve, jamais envoyée : ni jeton, ni avertissement « déjà soumis ».
+function isDraftFromBeforeTokens(storedDraft) {
+    return storedDraft.submissionId !== undefined;
+}
+
+// Le statut n'est pas persisté localement : l'admin a pu verrouiller
+// la soumission entre-temps. En cas de verrou, afficher la version
+// serveur (validée) plutôt qu'un cache local divergent.
+async function applyServerLock() {
+    try {
+        const submission = await api(`/form/${slug}/submission?submission_token=${submissionToken}`);
+        isLocked = submission.status === 'validated' || submission.status === 'archived';
+        if (isLocked) formData = submission.data;
+    } catch (e) {
+        // Hors ligne ou jeton inconnu : le serveur tranchera (409, 404) à la première sauvegarde
     }
 }
 
@@ -387,24 +393,42 @@ function saveToLocalStorage() {
     updateFormData();
     localStorage.setItem(STORAGE_KEY, JSON.stringify({
         data: formData,
-        submissionId,
+        submissionToken,
         wasAlreadySubmitted,
         savedAt: new Date().toISOString()
     }));
 }
 
+function postSubmission(action) {
+    return api(`/form/${slug}/submit`, {
+        method: 'POST',
+        body: JSON.stringify({ data: formData, submission_token: submissionToken, action })
+    });
+}
+
+// Un jeton que le serveur ne connaît plus (soumission supprimée côté admin)
+// est abandonné : l'envoi repart d'une soumission neuve au lieu de rester bloqué.
+async function sendSubmission(action) {
+    let result;
+    try {
+        result = await postSubmission(action);
+    } catch (error) {
+        if (error.status !== 404 || !submissionToken) throw error;
+        submissionToken = null;
+        result = await postSubmission(action);
+    }
+    submissionToken = result.token;
+    return result;
+}
+
 // Sauvegarde serveur automatique. Sérialisée : une requête à la fois, pour
-// réutiliser le submissionId renvoyé et ne jamais créer de soumission en double.
+// réutiliser le jeton renvoyé et ne jamais créer de soumission en double.
 async function autoSaveToServer() {
     if (isAutoSaving) { pendingAutoSave = true; return; }
     isAutoSaving = true;
     updateFormData();
     try {
-        const result = await api(`/form/${slug}/submit`, {
-            method: 'POST',
-            body: JSON.stringify({ data: formData, submission_id: submissionId, action: 'save' })
-        });
-        submissionId = result.id;
+        await sendSubmission('save');
         saveToLocalStorage();
         showAutoSaveMessage('Brouillon enregistré');
     } catch (error) {
@@ -437,16 +461,7 @@ async function saveDraft() {
     updateFormData();
 
     try {
-        const result = await api(`/form/${slug}/submit`, {
-            method: 'POST',
-            body: JSON.stringify({
-                data: formData,
-                submission_id: submissionId,
-                action: 'save'
-            })
-        });
-
-        submissionId = result.id;
+        await sendSubmission('save');
         saveToLocalStorage();
         showAutoSaveMessage('Brouillon sauvegardé sur le serveur');
 
@@ -462,7 +477,7 @@ async function submitForm(e) {
     e.preventDefault();
     if (isLocked) return;
     // Neutraliser un auto-save planifié et attendre celui éventuellement en vol :
-    // garantit qu'on réutilise son submissionId au lieu de créer une 2e soumission.
+    // garantit qu'on réutilise son jeton au lieu de créer une 2e soumission.
     clearTimeout(autoSaveTimeout);
     while (isAutoSaving) { await new Promise(r => setTimeout(r, 50)); }
     if (isLocked) return; // l'auto-save en vol a pu recevoir un 409 et verrouiller
@@ -483,23 +498,15 @@ async function submitForm(e) {
     }
 
     try {
-        const result = await api(`/form/${slug}/submit`, {
-            method: 'POST',
-            body: JSON.stringify({
-                data: formData,
-                submission_id: submissionId,
-                action: 'submit'
-            })
-        });
+        const result = await sendSubmission('submit');
 
         // Update state
-        submissionId = result.id;
         wasAlreadySubmitted = true;
 
         // Save to localStorage
         localStorage.setItem(STORAGE_KEY, JSON.stringify({
             data: formData,
-            submissionId,
+            submissionToken,
             wasAlreadySubmitted,
             savedAt: new Date().toISOString()
         }));
